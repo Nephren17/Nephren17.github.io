@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>ORBITAL ECHO: 2191 — 轨道回声：2191</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas#view { display: block; cursor: none; background: #000; }
+  #overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #ffc878; font-family: Bahnschrift, "DIN Alternate", "Arial Narrow", "Microsoft YaHei", sans-serif;
+    text-align: center; pointer-events: none; text-shadow: 0 0 14px rgba(255,120,40,.7), 2px 0 0 rgba(255,0,60,.35), -2px 0 0 rgba(0,220,255,.35);
+    transition: opacity .6s;
+  }
+  #overlay.hidden { opacity: 0; }
+  #overlay h1 { font-size: 64px; letter-spacing: .18em; margin: 0; font-weight: 700; }
+  #overlay h2 { font-size: 26px; letter-spacing: .5em; margin: 10px 0 34px; font-weight: 400; color: #b06a2c; }
+  #overlay .go { font-size: 22px; letter-spacing: .3em; animation: blink 1.1s steps(2) infinite; }
+  #overlay .keys { margin-top: 38px; font-size: 15px; line-height: 1.9; color: #b88a56; letter-spacing: .08em; }
+  #overlay .keys b { color: #ffc878; font-weight: 600; }
+  @keyframes blink { 50% { opacity: .25; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas></div>
+<div id="overlay" class="hidden">
+  <h1>ORBITAL ECHO: 2191</h1>
+  <h2>轨道回声：2191</h2>
+  <div class="go">▶ ЩЁЛКНИТЕ ДЛЯ ВКЛЮЧЕНИЯ ПИТАНИЯ · 点击屏幕通电</div>
+  <div class="keys">
+    <b>W/S</b> 俯仰 · <b>A/D</b> 偏航 · <b>Q/E</b> 滚转 · <b>SHIFT</b> 自动回正到威胁轴 · <b>↑/↓</b> 或滚轮 推力档位<br>
+    <b>空格 + W/A/S/D</b> 平移躲避导弹<br>
+    <b>鼠标左键</b> 近炸拦截弹 · <b>右键拖拽</b> 调谐正弦波束，松开发射 · <b>1/2/3</b> 红/绿/蓝 电子枪相位<br>
+    <b>ENTER</b> 跳过过场 · <b>R</b> 重启当前关卡 · 把 <b>.mp3 / .ogg</b> 拖进窗口可替换配乐
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

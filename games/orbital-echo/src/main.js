@@ -1,0 +1,299 @@
+// ORBITAL ECHO: 2191 — bootstrap, game state, input, main loop.
+import { W, H, RECT, THEMES, F_MAIN } from './config.js';
+import { RigidBody6DOF, quat } from './physics/RigidBody6DOF.js';
+import { CRTPipeline } from './render/CRTShader.js';
+import { CutsceneDirector } from './render/CutsceneDirector.js';
+import { drawCockpit } from './render/Cockpit.js';
+import { drawTitle } from './render/StoryScenes.js';
+import { PostPunkSynth } from './audio/PostPunkSynth.js';
+import { CampaignManager } from './game/CampaignManager.js';
+import { World } from './game/World.js';
+
+const view = document.getElementById('view');
+const overlay = document.getElementById('overlay');
+overlay.classList.add('hidden');   // the title card is drawn on the canvas; the overlay is only used for the end screen
+const scene = document.createElement('canvas'); scene.width = W; scene.height = H;
+const ctx = scene.getContext('2d');
+const params = new URLSearchParams(location.search);
+const DEG = 180 / Math.PI, RM = RECT.main, CX = RM.x + RM.w / 2, CY = RM.y + RM.h / 2;
+
+let crt = null, fallback = null;
+try { crt = new CRTPipeline(view); }
+catch (e) { console.warn('CRT shader disabled:', e.message); fallback = view.getContext('2d'); }
+
+const HN = 240;
+const g = {
+  time: 0, mode: 'title', theme: 'warm', th: THEMES.warm, phase: 1,
+  hull: 100, prop: 100, charge: 1, year: '1991', nixie: new Float32Array(13),
+  keys: {}, mx: W / 2, my: H / 2, drag: null, rcs: [0, 0, 0], sas: false,
+  shake: 0, flash: 0, tearT: 0, tearY: 0.5, alertT: 0, vesperT: 0, alarmT: 0, mmT: 0,
+  zarya: { base: 'CALM', mat: 0, force: null }, vesper: { state: 'CALM' },
+  log: [], banner: null, stageCard: null, stageTitle: '', dockCam: false, dead: null, trackName: '',
+  crt: { gun: [1, 1, 1], sat: 1, tint: [1, 1, 1], power: [0, 0] },
+  lv: { bass: 0, hit: 0 },
+  hist: { n: HN, i: 0, wx: new Float32Array(HN), wy: new Float32Array(HN), wz: new Float32Array(HN), tau: new Float32Array(HN) },
+  agent: 'zarya', stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
+  body: new RigidBody6DOF(),
+  audio: new PostPunkSynth(),
+};
+g.CORRIDOR = 50;
+g.world = new World(g);
+g.director = new CutsceneDirector(g);
+g.campaign = new CampaignManager(g);
+for (let i = 0; i < 260; i++) {
+  const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s = Math.sqrt(1 - u * u);
+  g.stars.push({ d: [s * Math.cos(a), u, s * Math.sin(a)], m: 0.3 + Math.random() * 0.7 });
+}
+// drifting micro-debris the ship flies through: the main speed / attitude cue
+for (let i = 0; i < 110; i++) g.dust.push({ x: (Math.random() * 2 - 1) * 46, y: (Math.random() * 2 - 1) * 30, z: Math.random() * 120 });
+
+// ---------- game API (used by world / campaign / cutscenes) ----------
+g.say = (who, en, zh) => { g.log.push({ who, en, zh, t: g.time }); if (who === 'МИРА') g.agent = 'mira'; else if (who === 'ЗАРЯ') g.agent = 'zarya'; if (g.log.length > 12) g.log.shift(); g.audio.tick(); if (who === 'VESPER') g.vesperT = 5; };
+g.setBanner = (text) => { g.banner = { text, t: 4 }; };
+g.setStage = (ru, en) => { g.stageCard = { ru, en, t: 0 }; g.stageTitle = ru; g.audio.relay(true); g.tear(0.25); };
+// The picture keeps one palette for the whole game: `theme` is only a story flag (before / after
+// the truth), it no longer recolours or desaturates the tubes.
+g.setTheme = (name) => { g.theme = name; g.th = THEMES.warm; g.crt.gun = [1, 1, 1]; g.crt.sat = 1; g.crt.tint = [1, 1, 1]; };
+g.tear = (dur = 0.15) => { g.tearT = Math.max(g.tearT, dur); g.tearY = 0.15 + Math.random() * 0.7; };
+g.proj = (p) => {
+  const b = quat.rotInv(g.body.q, p);
+  if (b[2] < 0.6) return { vis: false, x: 0, y: 0, z: b[2] };
+  return { vis: true, x: CX + F_MAIN * b[0] / b[2], y: CY - F_MAIN * b[1] / b[2], z: b[2] };
+};
+g.blastNear = (p, strength) => {
+  const { kick } = g.body.applyBlast(p, strength);
+  g.shake = Math.min(1, g.shake + kick * 0.9 + 0.06);
+  g.flash = Math.min(1, g.flash + kick * 0.7);
+  if (kick > 0.08) g.tear(0.15);
+  g.audio.explosion(Math.min(1, 0.3 + kick));
+};
+g.hullHit = (dmg, p, strength) => { g.hull -= dmg; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
+g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner(`ФАЗА НЕ СОВПАДАЕТ · PHASE MISMATCH — НУЖНА [${shield + 1}]`); };
+g.die = (why) => {
+  if (g.mode !== 'play') return;
+  g.mode = 'dead'; g.audio.explosion(1); g.audio.rcs(0); g.tear(0.6); g.shake = 1; g.flash = 1; g.zarya.force = 'STATIC_GLITCH';
+  g.dead = {
+    breakup: { ru: 'СТРУКТУРНОЕ РАЗРУШЕНИЕ', en: 'STRUCTURAL BREAK-UP — ANGULAR RATE EXCEEDED 200°/s' },
+    reentry: { ru: 'ВХОД В АТМОСФЕРУ', en: 'ORBIT DECAYED — BURN-UP ON RE-ENTRY' },
+    hull: { ru: 'КОРПУС РАЗРУШЕН', en: 'HULL INTEGRITY LOST' },
+    alone: { ru: 'VESPER УНИЧТОЖЕНА', en: 'YOU OBEYED A DEAD DIRECTIVE. NOW YOU ARE ALONE.' },
+  }[why];
+};
+g.finish = () => {
+  g.mode = 'end';
+  overlay.innerHTML = '<h1>КОНЕЦ</h1><h2>轨道回声：2191</h2><div class="keys">两台机器终于睡着了。地球依旧寂静。<br><b>R</b> — 重新通电 · REBOOT</div>';
+  overlay.style.color = '#ffc878'; overlay.classList.remove('hidden');
+};
+g.resetShip = () => { g.body.reset(); g.gear = 1; g.spd = 1; g.sv = [0, 0]; g.off = [0, 0, 0]; g.strafe = [0, 0]; g.hull = 100; g.prop = 100; g.charge = 1; g.shake = 0; g.flash = 0; g.dead = null; g.drag = null; g.alertT = 0; g.vesperT = 0; };
+g.resupply = () => { g.hull = 100; g.prop = 100; g.charge = 1; g.dead = null; g.drag = null; };
+g.rollErr = () => { const v = g.world.vesper; let e = g.body.rollAngle() - (v ? v.roll : 0); while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; return e; };
+g.beamParams = () => {
+  const d = g.drag;
+  return { y0: d.y0, amp: Math.min(280, Math.abs(g.my - d.y0)), freq: Math.max(0.5, Math.min(9, Math.abs(g.mx - d.x0) / 130)), phase: g.time * 7 };
+};
+g.zState = () => g.zarya.force || (g.alertT > 0 ? 'ALERT' : g.zarya.base);
+
+// ---------- simulation ----------
+const GEAR = [0.6, 1, 1.5, 2.2], CLIMB = [-1.2, 0, 1.5, 3], BURN = [0, 0, 0.3, 0.8];
+const GEAR_NAME = ['МАЛЫЙ ХОД · SLOW — ВЫСОТА ПАДАЕТ · ALT SINKS', 'КРЕЙСЕРСКИЙ · CRUISE', 'ПОЛНЫЙ ХОД · FULL', 'ФОРСАЖ · BURN'];
+const FLY = 22;                                           // lateral speed per unit of nose-off-axis (u/s)
+const STRAFE_V = 12, CORRIDOR = g.CORRIDOR;                     // translation speed (u/s) and patrol-corridor radius
+const CMD_RATE = [0.34, 0.34, 0.5];                     // commanded body rates at full stick, rad/s
+const TQ_STICK = [2600, 3200, 1900], TQ_AUTO = [800, 1000, 600];   // N·m: pilot authority vs. idle stabiliser
+function setGear(d) {
+  if (!canAct()) return;
+  const n = Math.max(0, Math.min(3, g.gear + d));
+  if (n === g.gear) return;
+  if (n > 1 && g.prop <= 0) return g.setBanner('ТОПЛИВА НЕТ · NO PROPELLANT FOR BURN');
+  if (n > g.gear) g.shake = Math.min(1, g.shake + 0.1 + n * 0.04);
+  g.audio.sweep(0.6, n > g.gear ? 70 : 150, n > g.gear ? 150 + n * 40 : 60, 0.09);
+  g.gear = n; g.setBanner('ТЯГА · THRUST — ' + GEAR_NAME[n]);
+}
+
+function sim(dt) {
+  const k = g.keys, b = g.body;
+  let tx = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), ty = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0), tz = (k.KeyQ ? 1 : 0) - (k.KeyE ? 1 : 0);
+  if (g.prop <= 0) tx = ty = tz = 0;
+  // SPACE turns W/A/S/D into translation thrusters: the ship really moves sideways / up / down.
+  let sx = 0, sy = 0;
+  if (k.Space) { sx = ty; sy = tx; tx = ty = 0; }
+  const sv = g.sv, ain = sx || sy;
+  sv[0] += (sx * STRAFE_V - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
+  sv[1] += (sy * STRAFE_V - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
+  const vel = quat.rot(b.q, [sv[0], sv[1], 0]);
+  // The ship flies where its nose points: turn off the track axis and it really drifts that way.
+  const fw = b.forward(), fl = Math.hypot(fw[0], fw[1]), dead = 0.03;
+  if (fl > dead) { const kf = (fl - dead) / fl * FLY * g.spd; vel[0] += fw[0] * kf; vel[1] += fw[1] * kf; }
+  if (g.sas) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.3;          // SHIFT also flies us back onto the track
+  else if (!ain && fl <= dead) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.05;          // station-keeping drifts us back onto the track
+  const od = Math.hypot(g.off[0], g.off[1], g.off[2]);
+  if (od > CORRIDOR) { const out = (vel[0] * g.off[0] + vel[1] * g.off[1] + vel[2] * g.off[2]) / od; if (out > 0) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] / od * out; }
+  g.corridor = od / CORRIDOR;
+  const step = [vel[0] * dt, vel[1] * dt, vel[2] * dt];
+  for (let i = 0; i < 3; i++) g.off[i] += step[i];
+  g.world.shift(step);
+  for (const d of g.dust) {
+    d.x -= step[0]; d.y -= step[1]; d.z -= step[2];
+    if (d.x > 46) d.x -= 92; else if (d.x < -46) d.x += 92;
+    if (d.y > 30) d.y -= 60; else if (d.y < -30) d.y += 60;
+  }
+  g.strafe = [sx, sy];
+  const use = Math.abs(tx) + Math.abs(ty) + Math.abs(tz) + (Math.abs(sx) + Math.abs(sy)) * 3;
+  g.rcs = [tx || sy, ty || sx, tz]; g.sas = !!(k.ShiftLeft || k.ShiftRight);
+  g.audio.rcs(Math.min(1, use));
+  // Fly-by-wire: the stick commands a body rate; with the stick centred the stabiliser nulls the spin.
+  const tgt = [tx * CMD_RATE[0], ty * CMD_RATE[1], tz * CMD_RATE[2]];
+  if (g.sas) {                                          // SHIFT: swing the nose back onto the threat axis
+    const ab = quat.rotInv(b.q, [0, 0, 1]), s = Math.hypot(ab[0], ab[1]);
+    const sp = Math.min(0.7, Math.atan2(s, ab[2]) * 2.2);
+    if (s > 1e-4) { if (!tx) tgt[0] = -ab[1] / s * sp; if (!ty) tgt[1] = ab[0] / s * sp; }
+    else if (ab[2] < 0 && !ty) tgt[1] = 0.7;
+    if (!tz && !g.world.vesper) tgt[2] = Math.max(-0.6, Math.min(0.6, -b.rollAngle() * 2));
+  }
+  const auth = [tx || g.sas ? TQ_STICK[0] : TQ_AUTO[0], ty || g.sas ? TQ_STICK[1] : TQ_AUTO[1], tz || g.sas ? TQ_STICK[2] : TQ_AUTO[2]];
+  b.step(dt, [0, 0, 0], { target: tgt, gain: 2.4, max: auth });
+  // throttle: forward speed along the patrol track
+  if (g.prop <= 0 && g.gear > 1) g.gear = 1;
+  g.spd += (GEAR[g.gear] - g.spd) * Math.min(1, dt * 0.9);
+  g.prop = Math.max(0, g.prop - (use * 0.5 + BURN[g.gear]) * dt);
+  b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, CLIMB[g.gear]);
+  g.charge = Math.min(1, g.charge + dt * 0.2);
+  g.world.update(dt);
+  // history for the oscilloscope
+  const hs = g.hist; hs.wx[hs.i] = b.w[0] * DEG; hs.wy[hs.i] = b.w[1] * DEG; hs.wz[hs.i] = b.w[2] * DEG; hs.tau[hs.i] = b.extSpike; hs.i = (hs.i + 1) % hs.n;
+  const danger = b.rateDeg > 110 || b.alt < 320;
+  if (danger && (g.alarmT -= dt) <= 0) { g.alarmT = 0.7; g.audio.alarm(); }
+  if (b.rateDeg > 200) g.die('breakup');
+  else if (b.alt < 120) g.die('reentry');
+  else if (g.hull <= 0) g.die('hull');
+}
+
+// ---------- start / input ----------
+function start() {
+  if (g.mode !== 'title') return;
+  overlay.classList.add('hidden');
+  g.audio.start();
+  const st = Number(params.get('stage'));
+  if (st >= 1 && st <= 4) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
+  else { g.mode = 'boot'; g.director.play('boot', {}, () => g.campaign.startStage(1)); }
+}
+// Debug shortcuts. N: next stage (from the title: power on; in the last stage: play the ending).
+// B: skip whatever the current stage is waiting for (a wave, a salvage, a story scene).
+function debugNext(stepOnly) {
+  if (g.mode === 'title') return start();
+  if (g.mode === 'end') return;
+  if (g.director.active) { const boot = g.mode === 'boot'; g.director.skip(true); if (boot || stepOnly) return; }
+  if (g.mode === 'dead') { g.zarya.force = null; g.dead = null; g.mode = 'play'; }
+  if (stepOnly) return g.campaign.skipStep();
+  const st = g.campaign.stage;
+  if (st < 4) g.campaign.startStage(st + 1);
+  else { g.campaign.gen = null; g.world.reset(); g.director.play('ending', {}, () => g.finish()); }
+  g.setBanner('DEBUG · СТУПЕНЬ ' + Math.min(4, st + 1));
+}
+function restart() {
+  if (g.mode === 'dead') { g.zarya.force = null; g.campaign.startStage(g.campaign.stage); }
+  else if (g.mode === 'end') location.reload();
+}
+function toScene(e) { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; }
+const inMain = () => g.mx > RM.x && g.mx < RM.x + RM.w && g.my > RM.y && g.my < RM.y + RM.h;
+const canAct = () => g.mode === 'play' && !g.director.active;
+
+addEventListener('keydown', (e) => {
+  if (g.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return start();
+  g.keys[e.code] = true;
+  if (e.code === 'Digit1') g.phase = 0; else if (e.code === 'Digit2') g.phase = 1; else if (e.code === 'Digit3') g.phase = 2;
+  if (e.code.startsWith('Digit') && canAct()) g.audio.relay(false);
+  const vn = g.director.active && g.director.sc.vn;
+  if (e.code === 'Enter' || (vn && e.code === 'Space')) { if (e.repeat) return; if (vn) g.director.advance(); else g.director.skip(); }
+  if (e.code === 'Escape') g.director.skip();
+  if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
+  if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
+  if (e.code === 'KeyR') restart();
+  if (e.code === 'ArrowUp' && !e.repeat) setGear(1);
+  if (e.code === 'ArrowDown' && !e.repeat) setGear(-1);
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+});
+let wheelT = 0;
+addEventListener('wheel', (e) => { if (performance.now() - wheelT < 180) return; wheelT = performance.now(); setGear(e.deltaY < 0 ? 1 : -1); }, { passive: true });
+addEventListener('keyup', (e) => { g.keys[e.code] = false; });
+addEventListener('blur', () => { g.keys = {}; });
+addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); });
+addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('mousedown', (e) => {
+  [g.mx, g.my] = toScene(e);
+  if (g.mode === 'title') return start();
+  if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(); return; }
+  if (!canAct() || !inMain()) return;
+  if (e.button === 0) g.world.fire(g.mx, g.my);
+  else if (e.button === 2) g.drag = { x0: g.mx, y0: g.my };
+});
+addEventListener('mouseup', (e) => {
+  if (e.button !== 2 || !g.drag) return;
+  if (canAct()) { if (g.charge >= 0.5) g.world.fireBeam(g.beamParams()); else g.setBanner('КОНДЕНСАТОР РАЗРЯЖЕН · BEAM CAPACITOR LOW'); }
+  g.drag = null;
+});
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  try { g.trackName = await g.audio.loadFile(f); g.setBanner('♪ ' + g.trackName); }
+  catch (err) { console.warn(err); g.setBanner('AUDIO DECODE FAILED · не удалось прочитать файл'); }
+});
+
+function resize() {
+  const cw = Math.min(innerWidth, innerHeight * 16 / 9), ch = cw * 9 / 16;
+  view.style.width = cw + 'px'; view.style.height = ch + 'px';
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  view.width = Math.max(320, Math.min(2560, Math.round(cw * dpr))); view.height = Math.round(view.width * 9 / 16);
+}
+addEventListener('resize', resize); resize();
+
+const rgbCache = {};
+const hexRgb = (h) => rgbCache[h] || (rgbCache[h] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
+
+// ---------- main loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  g.time += dt;
+  g.lv = g.audio.update(dt);
+  // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
+  if (g.lv.newHit && g.mode !== 'title') { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
+  g.glitch *= Math.exp(-dt * 11);
+  g.director.update(dt);
+  // fly through the debris field
+  const flow = (g.mode === 'play' || g.mode === 'dead' ? g.spd : 0.25) * 44 * dt;
+  g.dist += flow / 44;
+  for (const d of g.dust) { d.z -= flow; if (d.z < 0) { d.z += 120; d.x = (Math.random() * 2 - 1) * 46; d.y = (Math.random() * 2 - 1) * 30; } }
+  if (g.mode === 'play') {
+    if (!g.director.active) sim(dt);
+    g.campaign.update(g.director.active ? 0 : dt);
+  }
+  g.shake *= Math.exp(-dt * 4); g.flash *= Math.exp(-dt * 6);
+  g.tearT -= dt; g.alertT -= dt; g.vesperT -= dt; g.mmT -= dt;
+  if (g.banner) g.banner.t -= dt;
+  if (g.stageCard) g.stageCard.t += dt;
+
+  drawCockpit(ctx, g);
+  g.director.draw(ctx);
+  if (g.mode === 'title') drawTitle(ctx, g.time);
+
+  if (crt) {
+    const hit = g.lv.hit, sh = g.shake, tr = g.tearT > 0 ? 1 : 0;
+    crt.render(scene, {
+      time: g.time, conv: 0, bleed: 0, tear: tr, tearY: g.tearY, jitter: 0,
+      flicker: (Math.random() - 0.5) * 0.02 + hit * 0.04, decay: Math.pow(0.3, dt * 60), noise: 0.018 + sh * 0.05,
+      gcol: hexRgb(g.th.fg), full: g.mode === 'title' || g.director.isFull(),
+      glitch: Math.max(g.glitch > 0.12 ? g.glitch : 0, sh > 0.25 ? sh : 0), seed: g.glitchSeed + (sh > 0.25 ? Math.floor(g.time * 18) : 0),
+      sat: g.crt.sat, gun: g.crt.gun, tint: g.crt.tint, power: g.mode === 'title' ? [1, 1] : g.crt.power, curve: 0.07,
+    });
+  } else if (g.crt.power[1] > 0 || g.mode === 'title') fallback.drawImage(scene, 0, 0, view.width, view.height);
+  else { fallback.fillStyle = '#000'; fallback.fillRect(0, 0, view.width, view.height); }
+  g.perf = (g.perf || 0) * 0.95 + (performance.now() - now) * 0.05;   // CPU ms per frame (EMA), for debugging
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.__g = g;
+if (params.has('auto')) start();
