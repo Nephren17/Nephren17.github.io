@@ -735,7 +735,7 @@ function drawPanel(c, g) {
     c.fillStyle = on ? '#000' : '#48706a'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(label, x + 62, y + 24);
   });
   c.textAlign = 'left'; c.fillStyle = '#7fa8a1'; c.font = `600 13px ${FONT.gost}`;
-  c.fillText('WASD 转向   QE 滚转   SHIFT 回正   Z X 航速   左键 开火   右键 调波形   123 相位', x0, 964);
+  c.fillText('WASD 转向   QE 滚转   SHIFT 回正   Z X 航速   左键 开火   右键 调波形   123 相位   P 暂停', x0, 964);
   
   
   if (g.trackName) { c.fillStyle = '#48706a'; c.fillText('♪ ' + g.trackName, x0, 986); }

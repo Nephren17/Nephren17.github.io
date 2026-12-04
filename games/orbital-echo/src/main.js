@@ -1,5 +1,5 @@
 // ORBITAL ECHO: 2191 — bootstrap, game state, input, main loop.
-import { W, H, RECT, THEMES, F_MAIN } from './config.js';
+import { W, H, RECT, THEMES, F_MAIN, FONT } from './config.js';
 import { RigidBody6DOF, quat, N_ORB } from './physics/RigidBody6DOF.js';
 import { CRTPipeline } from './render/CRTShader.js';
 import { CutsceneDirector } from './render/CutsceneDirector.js';
@@ -33,7 +33,7 @@ const g = {
   crt: { gun: [1, 1, 1], sat: 1, tint: [1, 1, 1], power: [0, 0] },
   lv: { bass: 0, hit: 0 },
   hist: { n: HN, i: 0, wx: new Float32Array(HN), wy: new Float32Array(HN), wz: new Float32Array(HN), tau: new Float32Array(HN) },
-  sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
+  paused: false, sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
   body: new RigidBody6DOF(),
   audio: new PostPunkSynth(),
 };
@@ -230,6 +230,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
+  if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume
+    g.paused = !g.paused; g.keys = {};
+    const ac = g.audio.ctx; if (ac) { if (g.paused) ac.suspend(); else ac.resume(); }
+  }
+  if (g.paused) return;
   if ((e.code === 'KeyX' || e.code === 'ArrowUp') && !e.repeat) setGear(1);      // X: faster
   if ((e.code === 'KeyZ' || e.code === 'ArrowDown') && !e.repeat) setGear(-1);   // Z: slower
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -242,6 +247,7 @@ addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => {
   [g.mx, g.my] = toScene(e);
+  if (g.paused) return;
   if (g.mode === 'title') return start();
   if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(); return; }
   if (!canAct() || !inMain()) return;
@@ -275,7 +281,7 @@ const hexRgb = (h) => rgbCache[h] || (rgbCache[h] = [1, 3, 5].map((i) => parseIn
 // ---------- main loop ----------
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  const dt = g.paused ? 0 : Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;   // paused: time simply stops
   g.time += dt;
   g.lv = g.audio.update(dt);
   { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
@@ -300,6 +306,16 @@ function frame(now) {
   drawCockpit(ctx, g);
   g.director.draw(ctx);
   if (g.mode === 'title') drawTitle(ctx, g.time);
+  if (g.paused) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(6,3,2,0.72)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e9dcc0'; ctx.fillRect(W / 2 - 330, H / 2 - 90, 660, 150);
+    ctx.fillStyle = '#0b0706'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '120px ' + FONT.imp; ctx.fillText('ПАУЗА', W / 2 - 150, H / 2 + 34);
+    ctx.font = '700 64px ' + FONT.gost; ctx.fillText('暂停', W / 2 + 190, H / 2 + 26);
+    ctx.fillStyle = '#e9dcc0'; ctx.font = '600 28px ' + FONT.gost; ctx.fillText('按 P 继续', W / 2, H / 2 + 112);
+    ctx.restore();
+  }
 
   if (crt) {
     const hit = g.lv.hit, sh = g.shake, tr = g.tearT > 0 ? 1 : 0;
