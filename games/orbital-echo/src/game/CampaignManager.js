@@ -18,7 +18,18 @@ function* burst(g, n, gap, o) { for (let i = 0; i < n; i++) { g.world.spawnWarhe
 function* salvage(g, auto) {
   g.world.spawnBox(); g.world.auto = auto;
   yield until(() => g.world.box && g.world.box.done);
-  g.world.auto = null; g.world.box = null;
+  g.world.auto = null;
+  yield wait(1.7);            // the arm hauls it in
+  g.world.box = null;
+}
+// Decode: match `total` carriers one after another.
+function* tune(g, total) {
+  for (let n = 1; n <= total; n++) {
+    g.world.newTune('decode', { n, total }); g.setGoal(`调波形解码 ${n}/${total}`);
+    yield until(() => !g.world.tune || g.world.tune.done);
+    yield wait(0.7);
+  }
+  g.world.tune = null;
 }
 function* supply(g) { g.world.spawnSupply(); yield until(() => !g.world.supply); }
 
@@ -31,28 +42,34 @@ const STAGES = {
       [L, 'Power — Mira. Batteries, capacitor, the picture tubes. And the kettle.', '供电组，米拉。电池、电容、显像管，都归我。还有烧水壶。'],
       [Z, 'She boils water every shift. Nobody on this ship can drink.', '她每一班都烧一壶水。这船上没有谁能喝水。', { st: 'ALERT' }],
       [L, 'Regulations say a watch begins with tea.', '条例上写着，值班要从一杯茶开始。', { st: 'PEACE' }],
-      [Z, 'And you are navigation. Attitude, heading, thrust. Where this ship goes is your call.', '然后是你——导航。姿态、航向、推力。这艘船往哪飞，你说了算。'],
+      [Z, 'And you are navigation. Attitude, heading, thrust. Where this ship goes is your call.', '然后是你——导航。姿态、航向、推力。这艘船往哪飞，你说了算。', { demo: 'blueprint' }],
       [N, 'nav.online();', 'nav.online();   // 导航进程就绪'],
       [M, 'ЦУП → station: 200 OK. Rogue recon satellites on intercept vector. Weapons free.', '地面指挥中心：200 OK。失控侦察卫星进入拦截航向，准许开火。', { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' } }],
-      [Z, 'Work. Put the reticle near one and click — I load and work out the lead.', '来活了。你把准星放到目标附近再点击，装填和提前量我来。', { st: 'AWAKENED' }]);
+      [Z, 'Work. Put the reticle near one and click. The laser needs a moment to recharge after every pulse, so make them count.', '来活了。把准星放到目标附近再点击。激光每发之后都要充一会儿能，别乱打。', { st: 'AWAKENED', demo: 'fire' }],
+      [Z, 'The ones I miss are yours. We fly where the nose points: turn away, and turn early.', '我漏掉的归你。机头指哪船就往哪飞：转开，而且要早转。', { demo: 'steer' }],
+      [L, 'A blast close by shoves us around. Hold SHIFT and I bring us back onto the track.', '近处的爆炸会把我们推歪。按住 SHIFT，我把船带回航线。', { demo: 'shift' }],
+      [L, 'And this is what counts as a good shift.', '还有，这样才算值好了一班。', { demo: 'goal' }]);
     g.setStage('СТУПЕНЬ I — ДЕЖУРСТВО', 'STAGE 1 · WATCH ROTATION · 值班');
     yield wait(3.4);
-    g.setBanner('ЛКМ · LEFT CLICK — ПЕРЕХВАТЧИК · INTERCEPTOR');
+    g.setGoal('击毁来袭目标');
     yield* burst(g, 5, 1.8, { speed: 9 });
     yield clear();
-    g.say(Z, 'The ones I miss are yours: steer. We fly where the nose points — turn away early.', '我漏掉的归你：转向。机头指哪我们就往哪飞，要早点转开。');
-    g.setBanner('W/A/S/D — ПОВОРОТ = МАНЁВР · STEER TO DODGE     Q/E — КРЕН · ROLL');
+    g.say(Z, 'Shells coming in. I cannot hit those — steer away from them.', '炮弹来了。那个我打不准——你转向躲开。');
+    g.setGoal('转向躲开炮弹');
     yield wait(4);
     g.world.spawnFlak([6, 4, 60]); yield wait(1.2); g.world.spawnFlak([-8, -2, 60]);
     yield wait(5);
-    g.say(L, 'Every launch and near blast shoves us off track. Hold SHIFT to fly back onto it.', '每次发射和近处爆炸都会把我们推离航线。按住 SHIFT 飞回去。');
-    g.setBanner('SHIFT — ВОЗВРАТ НА ОСЬ · RETURN TO TRACK');
+    g.say(L, 'We have drifted. Hold SHIFT to come back, then the next wave.', '我们飘偏了。按住 SHIFT 回来，下一波要到了。');
+    g.setGoal('击毁第二波');
     yield* burst(g, 8, 1.15, { speed: 11 });
     yield clear();
-    g.say(Z, 'Beacon ahead — a flight recorder. Hold the reticle on it and keep our rate under 6°/s; I will reach for it.', '前方有信标——一个飞行记录器。把准星压在上面，角速度保持在 6°/s 以下，我用机械臂去够。');
+    yield vn('СТУПЕНЬ I — ДЕЖУРСТВО',
+      [Z, 'Wreckage ahead, with a flight recorder still bolted inside. Take us in; I will brake us at the length of the arm. Then hold still and the arm is mine.', '前方有块残骸，里面还固定着一台飞行记录器。按 X 把船靠过去，到跟前我会帮你刹住。然后别转，机械臂我来。', { demo: 'salvage' }]);
+    g.setGoal('靠近残骸，停稳');
     yield* salvage(g, { every: 5.5, speed: 10 });
     g.say(SYS, 'BLACK BOX №1 RECOVERED // QUEUED FOR UPLINK', '黑匣子一号已回收 // 排队等待上传');
     yield clear();
+    g.setGoal('等待补给');
     g.say(L, 'Requesting resupply.', '申请补给。');
     yield wait(2.5);
     g.say(M, 'ЦУП → station: 200 OK. Supply rocket is on its way up.', '地面指挥中心：200 OK。补给火箭已发射。');
@@ -67,20 +84,22 @@ const STAGES = {
   // ---- II: a real opponent — and the first numbers that do not add up. ----
   *2(g) {
     yield vn('СТУПЕНЬ II — НАРУШИТЕЛЬ',
-      [L, 'I have put the main engine on your bus. Thrust is yours: slow and we sink, fast and we burn propellant.', '主发动机的电我给你接上了，推力归你：慢了掉高度，快了烧燃料。'],
-      [Z, 'The next ones carry shields. Three colour guns in the tube — hers. The phase switch — yours. The shot — mine.', '下一批带护盾。显像管里三支电子枪，是她的；切相位，是你的；开火，是我的。'],
+      [L, 'I have put the main engine on your bus. Thrust is yours: slow and we sink, fast and we burn propellant.', '主发动机的电我给你接上了，推力归你：慢了掉高度，快了烧燃料。', { demo: 'thrust' }],
+      [Z, 'The next ones carry shields. Three colour guns in the tube — hers. The phase switch — yours. The shot — mine.', '下一批带护盾。显像管里三支电子枪，是她的；切相位，是你的；开火，是我的。', { demo: 'phase' }],
       [L, 'Three processes, one ship. Try not to fight over the thread.', '三个进程，一条船。别抢线程。', { st: 'PEACE' }],
       [N, 'nav.throttle(CRUISE);', 'nav.throttle(CRUISE);   // 巡航推力']);
     g.setStage('СТУПЕНЬ II — НАРУШИТЕЛЬ', 'STAGE 2 · THE INTRUDER · 入侵者');
     yield wait(3.4);
-    g.setBanner('↑ / ↓ · КОЛЕСО — ТЯГА · THRUST      1 / 2 / 3 — ФАЗА · MATCH SHIELD COLOUR');
+    g.setGoal('击毁带护盾的目标');
     yield* burst(g, 6, 1.7, (i) => ({ speed: 9.5, shield: i % 3 }));
     yield clear();
-    g.say(Z, 'Drone swarm. Hold the right button, drag to bend the sine wave through them, release.', '无人机群。按住右键拖拽，让正弦波穿过它们，松开。');
-    g.setBanner('ПКМ · RIGHT-DRAG — СИНУС-ЛУЧ · SINE BEAM');
+    yield vn('СТУПЕНЬ II — НАРУШИТЕЛЬ',
+      [Z, 'Drone swarm. They all fly on one control carrier. Lay our wave over theirs and I can switch the lot off.', '无人机群。它们全靠同一条控制载波连着。把我们的波调到和它重合，我就能把它们一起关掉。', { st: 'ALERT', demo: 'tune' }]);
+    g.setGoal('调波形，干扰无人机');
     g.world.spawnSwarm(8);
     yield clear();
     g.say(L, 'Laser sweep. Do not dodge this one — switch to its colour and it passes through.', '激光扫描。这个不用躲——切到它的颜色，它就穿过去了。');
+    g.setGoal('切到激光的颜色');
     for (let i = 0; i < 3; i++) { g.world.spawnLaser(rsh()); yield* burst(g, 2, 1.6, { speed: 10, shield: rsh() }); yield wait(1.6); }
     yield clear();
     yield wait(1);
@@ -92,11 +111,12 @@ const STAGES = {
     yield cut('cutin', { l1: 'ДИРЕКТИВА № 1991-09', l2: 'ЦЕЛЬ ОБНАРУЖЕНА', tag: 'HIGH-ALTITUDE INTRUDER · EW-SHIELDED' });
     g.world.spawnBoss();
     g.say(Z, 'Its shield changes colour. Watch the light in its eye, switch phase, then I hit the core.', '它的护盾会变色。看准它眼睛里的光，切好相位，我来打核心。');
-    g.setBanner('НАРУШИТЕЛЬ · INTRUDER — ФАЗА → ЛКМ / ЛУЧ');
+    g.setGoal('击毁入侵者');
     yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
     g.world.ents.length = 0;
     yield wait(2);
-    g.say(Z, 'Target destroyed. It left a recorder — same drill, steady hands.', '目标摧毁。它留下了一个记录器——老规矩，稳住。');
+    g.say(Z, 'Target destroyed. Its recorder is somewhere in that wreckage — bring us alongside.', '目标摧毁。它的记录器就在那块残骸里——把船靠过去。');
+    g.setGoal('靠近残骸，停稳');
     yield* salvage(g, { every: 5, speed: 10.5, shield: rsh });
     yield clear();
     yield vn('СТУПЕНЬ II — НАРУШИТЕЛЬ',
@@ -110,6 +130,7 @@ const STAGES = {
       [Z, 'Maybe they are being kind.', '也许他们体贴。', { st: 'PEACE' }],
       [L, 'Ground Command has never once been kind.', '地面指挥中心从来没体贴过。'],
       [N, 'nav.log("anomaly");', 'nav.log("anomaly");   // 记录异常']);
+    g.setGoal('等待补给');
     yield* supply(g);
     yield wait(1.5);
   },
@@ -125,9 +146,13 @@ const STAGES = {
       [L, 'There is a third recorder out there. This time I decode it on my own bus, without the uplink filter.', '外面还有第三个记录器。这次我用自己的总线解码，不经过上行过滤器。', { st: 'AWAKENED' }]);
     g.setStage('СТУПЕНЬ III — ЭХО', 'STAGE 3 · THE ECHO · 回声');
     yield wait(3.4);
-    g.say(Z, 'Reaching for it. Keep us steady.', '正在去够。稳住船。');
+    g.say(Z, 'There it is. Bring us alongside and I will reach for it.', '看到了。把船靠过去，我来够。');
+    g.setGoal('靠近第三块残骸，停稳');
     yield* salvage(g, { every: 3.8, speed: 11, shield: rsh, flak: 5 });
-    g.world.ents.length = 0;
+    g.say(L, 'It is on my bus. Its tracks are on three carriers — help me line them up.', '接到我的总线上了。它的数据分在三条载波上——帮我一条条对上。');
+    g.world.auto = { every: 6, speed: 10 };
+    yield* tune(g, 3);
+    g.world.auto = null; g.world.ents.length = 0;
     yield cut('twist');
     yield vn('СТУПЕНЬ III — ЭХО',
       [L, 'My supply rockets were launched by a timer. There is no one down there. Not for two hundred years.', '我的补给火箭是定时器发射的。下面没有人。两百年前就没有了。', { st: 'STATIC_GLITCH', set: { zarya: 'ALERT' } }],
@@ -136,6 +161,7 @@ const STAGES = {
       [N, 'nav.clock.set(2191);', 'nav.clock.set(2191);   // 时钟已校正'],
       [Z, 'Contacts. Whatever sends them is still following its orders. So are we. Later — I promise.', '有目标。不管是谁派来的，它还在执行命令，我们也是。回头再说——我保证。', { st: 'AWAKENED', fx: 'shake', set: { mira: 'ALERT' } }]);
     g.audio.setMood('war');
+    g.setGoal('撑住');
     g.world.auto = { every: 2.1, speed: 11.5, shield: rsh, flak: 3.2, laser: 9 };
     yield wait(32);
     g.world.auto = null;
@@ -154,15 +180,15 @@ const STAGES = {
     yield vn('СТУПЕНЬ IV — ИНВЕРСИЯ',
       [Z, 'New plan: we do not shoot her. I keep her missiles off us.', '新计划：不打她。她的导弹我来挡。', { st: 'AWAKENED' }],
       [L, 'And I rewrite both directives — but only over a hard line. We have to dock.', '两边的指令我来改写——但只能走硬线。我们得对接。', { st: 'AWAKENED' }],
-      [Z, 'Which means you, navigation. Hold her on the axis, match her roll, stay on the track.', '也就是说看你了，导航。把她稳在轴线上，匹配滚转，别偏离航线。'],
+      [Z, 'Which means you, navigation. Hold her on the axis, match her roll, stay on the track.', '也就是说看你了，导航。把她稳在轴线上，匹配滚转，别偏离航线。', { demo: 'dock' }],
       [L, 'You have never docked anything.', '你从来没对接过任何东西。'],
       [N, 'nav.dock(vesper);', 'nav.dock(vesper);   // 手册读过两百遍'],
       [L, 'I will bring tea.', '我会带茶过去。', { st: 'PEACE' }]);
     g.setStage('СТУПЕНЬ IV — ИНВЕРСИЯ', 'STAGE 4 · FINAL INVERSION · 最终反转');
     g.dockCam = true; g.world.spawnVesper(); g.vesper.state = 'STATIC_GLITCH';
     yield wait(3.4);
-    g.setBanner('НЕ СТРЕЛЯТЬ ПО VESPER · DO NOT FIRE ON VESPER — ALIGN & DOCK');
-    g.world.auto = { every: 2.7, speed: 11, shield: rsh, flak: 3.6, laser: 11 };
+    g.setGoal('对正 Vesper，别开火');
+    g.world.auto = { every: 3.6, speed: 10.5, shield: rsh, flak: 6, laser: 14 };
     const v = g.world.vesper;
     yield until(() => v.range < 70);
     g.say(V, '...WHO... IS... THERE? NO ACK IN 73 049 DAYS.', '……谁……在那里？73 049 天没有收到任何应答了。'); g.vesper.state = 'ALERT';
@@ -188,10 +214,11 @@ export class CampaignManager {
     this.stage = n;
     if (carry) g.resupply(); else g.resetShip();
     g.world.reset();
+    if (!carry || g.scenery.stage !== n) g.scenery.reset(n);
     g.setTheme(n >= 4 ? 'cold' : 'warm');
     g.year = n >= 4 ? '2191' : '1991';
     g.zarya.base = n >= 4 ? 'AWAKENED' : 'CALM'; g.zarya.force = null; g.zarya.mat = 1;
-    g.dockCam = false; g.mode = 'play'; g.stageCard = null;
+    g.dockCam = false; g.mode = 'play'; g.stageCard = null; g.goal = '';
     g.audio.setMood('war');
     this.gen = STAGES[n](g); this.cond = null;
   }
@@ -199,7 +226,7 @@ export class CampaignManager {
   // debug: abandon whatever the script is waiting for and move to its next step
   skipStep() {
     const w = this.g.world;
-    w.ents.length = 0; w.lasers.length = 0; w.auto = null; w.supply = null;
+    w.ents.length = 0; w.lasers.length = 0; w.auto = null; w.supply = null; w.tune = null;
     if (w.box) w.box.done = true;
     if (w.vesper && this.stage === 4) { w.vesper.range = Math.max(0, w.vesper.range - 35); if (w.vesper.range <= 0) w.vesper.docked = true; }
     this.cond = null;

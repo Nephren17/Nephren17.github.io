@@ -1,6 +1,6 @@
 // ORBITAL ECHO: 2191 — bootstrap, game state, input, main loop.
 import { W, H, RECT, THEMES, F_MAIN } from './config.js';
-import { RigidBody6DOF, quat } from './physics/RigidBody6DOF.js';
+import { RigidBody6DOF, quat, N_ORB } from './physics/RigidBody6DOF.js';
 import { CRTPipeline } from './render/CRTShader.js';
 import { CutsceneDirector } from './render/CutsceneDirector.js';
 import { drawCockpit } from './render/Cockpit.js';
@@ -8,6 +8,7 @@ import { drawTitle } from './render/StoryScenes.js';
 import { PostPunkSynth } from './audio/PostPunkSynth.js';
 import { CampaignManager } from './game/CampaignManager.js';
 import { World } from './game/World.js';
+import { Scenery } from './game/Scenery.js';
 
 const view = document.getElementById('view');
 const overlay = document.getElementById('overlay');
@@ -32,12 +33,13 @@ const g = {
   crt: { gun: [1, 1, 1], sat: 1, tint: [1, 1, 1], power: [0, 0] },
   lv: { bass: 0, hit: 0 },
   hist: { n: HN, i: 0, wx: new Float32Array(HN), wy: new Float32Array(HN), wz: new Float32Array(HN), tau: new Float32Array(HN) },
-  agent: 'zarya', stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
+  sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
   body: new RigidBody6DOF(),
   audio: new PostPunkSynth(),
 };
 g.CORRIDOR = 50;
 g.world = new World(g);
+g.scenery = new Scenery(g); g.scenery.reset(1);
 g.director = new CutsceneDirector(g);
 g.campaign = new CampaignManager(g);
 for (let i = 0; i < 260; i++) {
@@ -50,6 +52,7 @@ for (let i = 0; i < 110; i++) g.dust.push({ x: (Math.random() * 2 - 1) * 46, y: 
 // ---------- game API (used by world / campaign / cutscenes) ----------
 g.say = (who, en, zh) => { g.log.push({ who, en, zh, t: g.time }); if (who === 'МИРА') g.agent = 'mira'; else if (who === 'ЗАРЯ') g.agent = 'zarya'; if (g.log.length > 12) g.log.shift(); g.audio.tick(); if (who === 'VESPER') g.vesperT = 5; };
 g.setBanner = (text) => { g.banner = { text, t: 4 }; };
+g.setGoal = (text) => { g.goal = text; g.goalT = g.time; };
 g.setStage = (ru, en) => { g.stageCard = { ru, en, t: 0 }; g.stageTitle = ru; g.audio.relay(true); g.tear(0.25); };
 // The picture keeps one palette for the whole game: `theme` is only a story flag (before / after
 // the truth), it no longer recolours or desaturates the tubes.
@@ -60,23 +63,25 @@ g.proj = (p) => {
   if (b[2] < 0.6) return { vis: false, x: 0, y: 0, z: b[2] };
   return { vis: true, x: CX + F_MAIN * b[0] / b[2], y: CY - F_MAIN * b[1] / b[2], z: b[2] };
 };
-g.blastNear = (p, strength) => {
-  const { kick } = g.body.applyBlast(p, strength);
+// A burst at world position p (game units, 1 unit = 10 m) whose products carry momentum P (N·s).
+g.blastNear = (p, P) => {
+  const r = g.body.blastImpulse([p[0] * 10, p[1] * 10, p[2] * 10], P), kick = r.kick;
+  g.lastImp = { ...r, t: g.time, src: '爆炸' };
   g.shake = Math.min(1, g.shake + kick * 0.9 + 0.06);
   g.flash = Math.min(1, g.flash + kick * 0.7);
   if (kick > 0.08) g.tear(0.15);
   g.audio.explosion(Math.min(1, 0.3 + kick));
 };
 g.hullHit = (dmg, p, strength) => { g.hull -= dmg; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
-g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner(`ФАЗА НЕ СОВПАДАЕТ · PHASE MISMATCH — НУЖНА [${shield + 1}]`); };
+g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner(`相位不对 —— 先按 ${shield + 1}`); };
 g.die = (why) => {
   if (g.mode !== 'play') return;
   g.mode = 'dead'; g.audio.explosion(1); g.audio.rcs(0); g.tear(0.6); g.shake = 1; g.flash = 1; g.zarya.force = 'STATIC_GLITCH';
   g.dead = {
-    breakup: { ru: 'СТРУКТУРНОЕ РАЗРУШЕНИЕ', en: 'STRUCTURAL BREAK-UP — ANGULAR RATE EXCEEDED 200°/s' },
-    reentry: { ru: 'ВХОД В АТМОСФЕРУ', en: 'ORBIT DECAYED — BURN-UP ON RE-ENTRY' },
-    hull: { ru: 'КОРПУС РАЗРУШЕН', en: 'HULL INTEGRITY LOST' },
-    alone: { ru: 'VESPER УНИЧТОЖЕНА', en: 'YOU OBEYED A DEAD DIRECTIVE. NOW YOU ARE ALONE.' },
+    breakup: { ru: 'СТРУКТУРНОЕ РАЗРУШЕНИЕ', en: 'STRUCTURAL BREAK-UP — ANGULAR RATE EXCEEDED 200°/s', zh: '船体解体 —— 自旋超过了 200°/s' },
+    reentry: { ru: 'ВХОД В АТМОСФЕРУ', en: 'ORBIT DECAYED — BURN-UP ON RE-ENTRY', zh: '轨道衰减 —— 再入大气层烧毁' },
+    hull: { ru: 'КОРПУС РАЗРУШЕН', en: 'HULL INTEGRITY LOST', zh: '船体被击毁' },
+    alone: { ru: 'VESPER УНИЧТОЖЕНА', en: 'YOU OBEYED A DEAD DIRECTIVE. NOW YOU ARE ALONE.', zh: '你击毁了 Vesper。你执行了一条死人的命令，现在只剩你们了。' },
   }[why];
 };
 g.finish = () => {
@@ -95,7 +100,7 @@ g.zState = () => g.zarya.force || (g.alertT > 0 ? 'ALERT' : g.zarya.base);
 
 // ---------- simulation ----------
 const GEAR = [0.6, 1, 1.5, 2.2], CLIMB = [-1.2, 0, 1.5, 3], BURN = [0, 0, 0.3, 0.8];
-const GEAR_NAME = ['МАЛЫЙ ХОД · SLOW — ВЫСОТА ПАДАЕТ · ALT SINKS', 'КРЕЙСЕРСКИЙ · CRUISE', 'ПОЛНЫЙ ХОД · FULL', 'ФОРСАЖ · BURN'];
+const GEAR_NAME = ['慢速 —— 高度在下掉', '巡航', '全速 —— 爬升，耗燃料', '加力 —— 快速爬升，大量耗燃料'];
 const FLY = 22;                                           // lateral speed per unit of nose-off-axis (u/s)
 const STRAFE_V = 12, CORRIDOR = g.CORRIDOR;                     // translation speed (u/s) and patrol-corridor radius
 const CMD_RATE = [0.34, 0.34, 0.5];                     // commanded body rates at full stick, rad/s
@@ -104,10 +109,10 @@ function setGear(d) {
   if (!canAct()) return;
   const n = Math.max(0, Math.min(3, g.gear + d));
   if (n === g.gear) return;
-  if (n > 1 && g.prop <= 0) return g.setBanner('ТОПЛИВА НЕТ · NO PROPELLANT FOR BURN');
+  if (n > 1 && g.prop <= 0) return g.setBanner('没有燃料，无法加速');
   if (n > g.gear) g.shake = Math.min(1, g.shake + 0.1 + n * 0.04);
   g.audio.sweep(0.6, n > g.gear ? 70 : 150, n > g.gear ? 150 + n * 40 : 60, 0.09);
-  g.gear = n; g.setBanner('ТЯГА · THRUST — ' + GEAR_NAME[n]);
+  g.gear = n; g.setBanner('推力：' + GEAR_NAME[n]);
 }
 
 function sim(dt) {
@@ -124,23 +129,31 @@ function sim(dt) {
   // The ship flies where its nose points: turn off the track axis and it really drifts that way.
   const fw = b.forward(), fl = Math.hypot(fw[0], fw[1]), dead = 0.03;
   if (fl > dead) { const kf = (fl - dead) / fl * FLY * g.spd; vel[0] += fw[0] * kf; vel[1] += fw[1] * kf; }
-  if (g.sas) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.3;          // SHIFT also flies us back onto the track
+  const wreck = g.world.box && !g.world.box.done && g.world.box.p[2] < 16 ? g.world.box : null;
+  if (wreck) { vel[0] += wreck.p[0] * 0.3; vel[1] += wreck.p[1] * 0.3; }      // proximity operations: null our lateral offset from the wreck
+  else if (g.sas) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.3;          // SHIFT also flies us back onto the track
   else if (!ain && fl <= dead) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.05;          // station-keeping drifts us back onto the track
+  // Physical drift: impulses from blasts and launches (b.vel, m/s) plus orbital relative motion.
+  // Clohessy–Wiltshire equations about the reference orbit (x cross-track, y radial, z along-track):
+  //   ẍ = −n²x      ÿ = 3n²y + 2nż      z̈ = −2nẏ
+  const bv = b.vel, n = N_ORB;
+  bv[0] += -n * n * g.off[0] * 10 * dt;
+  bv[1] += (3 * n * n * g.off[1] * 10 + 2 * n * (vel[2] * 10 + bv[2])) * dt;
+  bv[2] += -2 * n * (vel[1] * 10 + bv[1]) * dt;
+  for (let i = 0; i < 3; i++) vel[i] += bv[i] / 10;
   const od = Math.hypot(g.off[0], g.off[1], g.off[2]);
   if (od > CORRIDOR) { const out = (vel[0] * g.off[0] + vel[1] * g.off[1] + vel[2] * g.off[2]) / od; if (out > 0) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] / od * out; }
   g.corridor = od / CORRIDOR;
   const step = [vel[0] * dt, vel[1] * dt, vel[2] * dt];
   for (let i = 0; i < 3; i++) g.off[i] += step[i];
-  g.world.shift(step);
+  g.world.shift(step); g.scenery.shift(step);
   for (const d of g.dust) {
     d.x -= step[0]; d.y -= step[1]; d.z -= step[2];
     if (d.x > 46) d.x -= 92; else if (d.x < -46) d.x += 92;
     if (d.y > 30) d.y -= 60; else if (d.y < -30) d.y += 60;
   }
   g.strafe = [sx, sy];
-  const use = Math.abs(tx) + Math.abs(ty) + Math.abs(tz) + (Math.abs(sx) + Math.abs(sy)) * 3;
-  g.rcs = [tx || sy, ty || sx, tz]; g.sas = !!(k.ShiftLeft || k.ShiftRight);
-  g.audio.rcs(Math.min(1, use));
+  g.sas = !!(k.ShiftLeft || k.ShiftRight);
   // Fly-by-wire: the stick commands a body rate; with the stick centred the stabiliser nulls the spin.
   const tgt = [tx * CMD_RATE[0], ty * CMD_RATE[1], tz * CMD_RATE[2]];
   if (g.sas) {                                          // SHIFT: swing the nose back onto the threat axis
@@ -148,16 +161,24 @@ function sim(dt) {
     const sp = Math.min(0.7, Math.atan2(s, ab[2]) * 2.2);
     if (s > 1e-4) { if (!tx) tgt[0] = -ab[1] / s * sp; if (!ty) tgt[1] = ab[0] / s * sp; }
     else if (ab[2] < 0 && !ty) tgt[1] = 0.7;
-    if (!tz && !g.world.vesper) tgt[2] = Math.max(-0.6, Math.min(0.6, -b.rollAngle() * 2));
+    if (!tz) tgt[2] = Math.max(-0.6, Math.min(0.6, -g.rollErr() * 2));   // level out — or match Vesper's roll when she is there
   }
   const auth = [tx || g.sas ? TQ_STICK[0] : TQ_AUTO[0], ty || g.sas ? TQ_STICK[1] : TQ_AUTO[1], tz || g.sas ? TQ_STICK[2] : TQ_AUTO[2]];
   b.step(dt, [0, 0, 0], { target: tgt, gain: 2.4, max: auth });
+  // Turning is done by the momentum wheels and costs nothing. Jets (and propellant) are only for
+  // translation, for unloading the wheels, and for when the wheels are saturated.
+  const jet = b.desat || b.jetOn;
+  if (b.desat && !g.wasDesat) g.setBanner('动量轮卸载');
+  g.wasDesat = b.desat;
+  const use = (Math.abs(sx) + Math.abs(sy)) * 3 + (jet ? 1.2 : 0);
+  g.rcs = [sy, sx, jet ? 1 : 0];
+  g.audio.rcs(Math.min(1, use));
   // throttle: forward speed along the patrol track
   if (g.prop <= 0 && g.gear > 1) g.gear = 1;
   g.spd += (GEAR[g.gear] - g.spd) * Math.min(1, dt * 0.9);
   g.prop = Math.max(0, g.prop - (use * 0.5 + BURN[g.gear]) * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, CLIMB[g.gear]);
-  g.charge = Math.min(1, g.charge + dt * 0.2);
+  g.charge = Math.min(1, g.charge + dt / 1.3);          // the laser capacitor takes 1.3 s to refill
   g.world.update(dt);
   // history for the oscilloscope
   const hs = g.hist; hs.wx[hs.i] = b.w[0] * DEG; hs.wy[hs.i] = b.w[1] * DEG; hs.wz[hs.i] = b.w[2] * DEG; hs.tau[hs.i] = b.extSpike; hs.i = (hs.i + 1) % hs.n;
@@ -188,7 +209,7 @@ function debugNext(stepOnly) {
   const st = g.campaign.stage;
   if (st < 4) g.campaign.startStage(st + 1);
   else { g.campaign.gen = null; g.world.reset(); g.director.play('ending', {}, () => g.finish()); }
-  g.setBanner('DEBUG · СТУПЕНЬ ' + Math.min(4, st + 1));
+  g.setBanner('调试：跳到第 ' + Math.min(4, st + 1) + ' 关');
 }
 function restart() {
   if (g.mode === 'dead') { g.zarya.force = null; g.campaign.startStage(g.campaign.stage); }
@@ -209,8 +230,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
-  if (e.code === 'ArrowUp' && !e.repeat) setGear(1);
-  if (e.code === 'ArrowDown' && !e.repeat) setGear(-1);
+  if ((e.code === 'KeyX' || e.code === 'ArrowUp') && !e.repeat) setGear(1);      // X: faster
+  if ((e.code === 'KeyZ' || e.code === 'ArrowDown') && !e.repeat) setGear(-1);   // Z: slower
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 let wheelT = 0;
@@ -229,7 +250,6 @@ addEventListener('mousedown', (e) => {
 });
 addEventListener('mouseup', (e) => {
   if (e.button !== 2 || !g.drag) return;
-  if (canAct()) { if (g.charge >= 0.5) g.world.fireBeam(g.beamParams()); else g.setBanner('КОНДЕНСАТОР РАЗРЯЖЕН · BEAM CAPACITOR LOW'); }
   g.drag = null;
 });
 addEventListener('dragover', (e) => e.preventDefault());
@@ -258,6 +278,7 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
   g.time += dt;
   g.lv = g.audio.update(dt);
+  { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
   // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
   if (g.lv.newHit && g.mode !== 'title') { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
   g.glitch *= Math.exp(-dt * 11);
@@ -265,6 +286,7 @@ function frame(now) {
   // fly through the debris field
   const flow = (g.mode === 'play' || g.mode === 'dead' ? g.spd : 0.25) * 44 * dt;
   g.dist += flow / 44;
+  g.scenery.update(dt, flow);
   for (const d of g.dust) { d.z -= flow; if (d.z < 0) { d.z += 120; d.x = (Math.random() * 2 - 1) * 46; d.y = (Math.random() * 2 - 1) * 30; } }
   if (g.mode === 'play') {
     if (!g.director.active) sim(dt);

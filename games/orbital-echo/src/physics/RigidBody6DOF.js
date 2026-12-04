@@ -34,13 +34,17 @@ export const quat = {
 };
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// Mean motion of a 408 km orbit is 1.13e-3 rad/s (92 min). The game runs orbital dynamics 20x
+// faster than real time so that gravity's effects show up within a fight.
+export const H_MAX = 2600;   // momentum the wheels can hold per axis, N·m·s
+export const TIME_K = 20, N_ORB = 1.13e-3 * TIME_K;
 const DEG = 180 / Math.PI;
 
 export class RigidBody6DOF {
   constructor(o = {}) {
     this.I = o.inertia || [4200, 5200, 2600];   // principal moments, kg·m²
     this.mass = o.mass || 7800;                 // kg
-    this.gg3n2 = o.gg3n2 ?? 0.012;              // 3n² (exaggerated so the drift is perceptible), 1/s²
+    this.gg3n2 = o.gg3n2 ?? 3 * N_ORB * N_ORB;              // 3n² (exaggerated so the drift is perceptible), 1/s²
     this.sasGain = o.sasGain ?? 2.4;            // reaction-wheel rate-damping gain, 1/s
     this.sasMax = o.sasMax ?? 1100;             // wheel torque saturation, N·m
     this.altNominal = o.alt ?? 408;             // km
@@ -57,21 +61,35 @@ export class RigidBody6DOF {
     this.vRad = 0;            // km/s (game scale)
     this.extSpike = 0;         // last external torque impulse magnitude (for the oscilloscope), decays
     this.tauGG = [0, 0, 0];
+    this.h = [0, 0, 0];        // angular momentum held in the internal momentum wheels, N·m·s
+    this.jetOn = false;        // attitude jets fired this step (wheels saturated)
+    this.desat = false;        // jets fired this step to unload the wheels
   }
 
   // assist = { target:[rad/s ×3], gain, max:[N·m ×3] } — fly-by-wire rate controller: the stabiliser
   // drives ω toward the commanded body rates with torque-limited authority (so blasts still shove us).
   step(dt, tauCmd, assist) {
     const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
+    this.jetOn = false; this.desat = false;
     for (let i = 0; i < n; i++) this._sub(h, tauCmd, assist);
     this.extSpike *= Math.exp(-dt * 3.2);
-    for (let i = 0; i < 3; i++) { this.pos[i] += this.vel[i] * dt; this.vel[i] *= Math.exp(-dt * 0.15); }
+    for (let i = 0; i < 3; i++) { this.pos[i] += this.vel[i] * dt; this.vel[i] *= Math.exp(-dt * 0.35); }   // station-keeping jets slowly null the drift
   }
 
   _sub(h, tau, assist) {
     const I = this.I, w = this.w;
     const t = [tau[0], tau[1], tau[2]];
-    if (assist) for (let i = 0; i < 3; i++) t[i] += clamp(assist.gain * I[i] * (assist.target[i] - w[i]), -assist.max[i], assist.max[i]);
+    // Attitude control torque comes from the internal momentum wheels: whatever they push into the
+    // hull they take up themselves (h −= τ·dt), silently and without propellant. Only when a wheel
+    // set is full do the jets have to take over, and a nearly full set is unloaded with a jet burst.
+    if (assist) for (let i = 0; i < 3; i++) {
+      const tq = clamp(assist.gain * I[i] * (assist.target[i] - w[i]), -assist.max[i], assist.max[i]);
+      t[i] += tq;
+      const hn = this.h[i] - tq * h;
+      if (Math.abs(hn) > H_MAX && Math.abs(hn) > Math.abs(this.h[i])) this.jetOn = true;   // saturated: jets carry this one
+      else this.h[i] = hn;
+      if (Math.abs(this.h[i]) > 0.72 * H_MAX) { this.h[i] -= Math.sign(this.h[i]) * 700 * h; this.desat = true; }
+    }
     // gravity gradient: τ = 3n² · (r̂_b × I r̂_b), r̂_b = nadir direction in body axes
     const nb = quat.rotInv(this.q, [0, -1, 0]);
     const gg = v3.cross(nb, [I[0] * nb[0], I[1] * nb[1], I[2] * nb[2]]);
@@ -85,22 +103,27 @@ export class RigidBody6DOF {
     this.q = quat.norm([q[0] + 0.5 * h * dq[0], q[1] + 0.5 * h * dq[1], q[2] + 0.5 * h * dq[2], q[3] + 0.5 * h * dq[3]]);
   }
 
-  // Impulsive blast at world-relative position `rel` (ship at origin). Returns the angular kick (rad/s).
-  applyBlast(rel, strength) {
-    const d = v3.len(rel);
-    const J = strength / (d * d + 4);                      // impulse magnitude, N·s
-    const dirW = v3.scale(v3.norm(rel), -1);               // pushes the hull away from the blast
-    const Jb = v3.scale(quat.rotInv(this.q, dirW), J);
-    const arm = [(Math.random() * 2 - 1) * 4, (Math.random() * 2 - 1) * 1.5, (Math.random() * 2 - 1) * 2.2]; // hit point, m
-    const L = v3.cross(arm, Jb);                           // angular impulse, N·m·s
+  // An impulse J (N·s, world axes) applied at body point r (m from the centre of mass):
+  //   Δω = I⁻¹ (r × J_body)      Δv = J / m
+  applyImpulse(Jw, r) {
+    const Jb = quat.rotInv(this.q, Jw), L = v3.cross(r, Jb);
     let kick = 0;
-    for (let i = 0; i < 3; i++) { const dw = L[i] / this.I[i]; this.w[i] += dw; kick += dw * dw; }
+    for (let i = 0; i < 3; i++) { const dw = L[i] / this.I[i]; this.w[i] += dw; kick += dw * dw; this.vel[i] += Jw[i] / this.mass; }
     kick = Math.sqrt(kick);
-    const dv = J / this.mass;                              // Δv, m/s
-    for (let i = 0; i < 3; i++) this.vel[i] += dirW[i] * dv * 40;
-    this.vRad -= J / 1700 * 1.4;                           // blasts shove us out of the station-keeping box
     this.extSpike = Math.min(1.5, this.extSpike + kick);
-    return { kick, dv };
+    return { J: v3.len(Jw), kick, dv: v3.len(Jw) / this.mass };
+  }
+
+  // An explosion in vacuum has no air to carry a shock: what reaches us is its expanding products.
+  // If they carry total momentum P (N·s) spread evenly over the sphere, a ship of cross-section A
+  // at distance d intercepts  J = P · A / (4π d²).  `rel` is the burst position relative to the ship (m).
+  // The centre of pressure sits off the centre of mass (the solar wings), which is what spins us.
+  blastImpulse(rel, P, area = 30) {
+    const d = Math.max(60, v3.len(rel)), J = P * area / (4 * Math.PI * d * d);
+    const dirW = v3.scale(v3.norm(rel), -1);
+    const arm = [(Math.random() * 2 - 1) * 4, (Math.random() * 2 - 1) * 1.5, (Math.random() * 2 - 1) * 2.2];
+    this.vRad -= J / 4000;                                   // and it knocks us out of the station-keeping box
+    return this.applyImpulse(v3.scale(dirW, J), arm);
   }
 
   // Radial channel: station-keeping only works while the attitude is under control.

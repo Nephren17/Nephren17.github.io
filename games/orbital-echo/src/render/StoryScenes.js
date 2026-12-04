@@ -4,6 +4,8 @@
 //                staging animation (slides, bobbing speaker, camera shake, flash, slammed-in cards)
 import { W, H, FONT } from '../config.js';
 import { drawAvatar } from './AvatarRenderer.js';
+import { drawDemo } from './Demos.js';
+import { drawSprite } from './Sprites.js';
 
 const K = '#0b0706', CR = '#e9dcc0', RD = '#d8321c', AM = '#ffc878';
 const IMP = FONT.imp;
@@ -55,6 +57,7 @@ export function drawTitle(c, t) {
     c.lineWidth = w; c.beginPath(); c.arc(1500, 430, rad, 0, 7); c.stroke();
     for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + t * sp; c.beginPath(); c.moveTo(1500 + Math.cos(a) * rad, 430 + Math.sin(a) * rad); c.lineTo(1500 + Math.cos(a) * (rad + 30), 430 + Math.sin(a) * (rad + 30)); c.stroke(); }
   }
+  drawSprite(c, 'ship', 1500, 470 + Math.sin(t * 0.6) * 10, 800, Math.sin(t * 0.25) * 0.04, Math.min(1, t * 0.8));   // the station herself, adrift
   stripes(c, 0, 64, W, 40, t * 60, RD);
   const k = t * 1.2;
   c.fillStyle = CR; c.fillRect(-(1 - back(k)) * W, 180, 1260, 250);
@@ -71,7 +74,7 @@ export function drawTitle(c, t) {
     T(c, '点击 或 ENTER — 通电 · ПУСК', W - 410, 824, 40, K, 'center', FONT.gost, '700');
   }
   T(c, '你是这艘船上的导航智能体 · YOU ARE THE NAVIGATION AGENT', W - 60, 890, 24, AM, 'right', FONT.gost, '600');
-  T(c, 'W/A/S/D 转向 · Q/E 滚转 · ↑/↓ 推力 · 鼠标左键 拦截弹 · 右键拖拽 波束 · 1/2/3 相位', W - 60, 928, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
+  T(c, 'W/A/S/D 转向 · Q/E 滚转 · Z/X 航速 · 左键 激光 · 右键 调波形 · 1/2/3 相位', W - 60, 928, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
   stripes(c, 0, H - 96, W, 40, -t * 60, RD);
   c.textAlign = 'left';
   c.restore();
@@ -94,7 +97,7 @@ export function vnScene(g, p, dir) {
   const face = { zarya: 'CALM', mira: 'CALM', vesper: 'CALM' };
   const sc = {
     dur: 1e9, fullUntil: 1e9, vn: true, events: [],
-    update(t) { now = t; if (i < 0) { if (t > 0.5) next(); return; } if ((t - t0) * CPS > lines[i][2].length + HOLD * CPS) next(); },
+    update(t) { now = t; if (i < 0) { if (t > 0.5) next(); return; } const o = lines[i][3] || {}; if ((t - t0) * CPS > lines[i][2].length + (HOLD + (o.demo ? 6 : 0)) * CPS) next(); },
     advance() { if (i < 0) return; if ((now - t0) * CPS < lines[i][2].length) t0 = now - lines[i][2].length / CPS; else next(); },
     draw(c, t) { draw(c, t); },
     end() { g.zarya.force = null; },
@@ -147,6 +150,8 @@ export function vnScene(g, p, dir) {
       c.restore(); c.globalAlpha = 1;
       stripes(c, 0, 20, W, 30, t * 300, RD);
     }
+    // how-to-play panel for this line
+    if (o.demo) { const big = o.demo === 'blueprint'; drawDemo(c, o.demo, lt, W / 2 - (big ? 560 : 430), 96, big ? 1120 : 860, big ? 560 : 500); }
     // letterbox + text box
     c.fillStyle = K; c.fillRect(0, 0, W, 70 * intro); c.fillRect(0, H - 60 * intro, W, 60);
     if (line) {

@@ -3,10 +3,14 @@
 import { v3, quat } from '../physics/RigidBody6DOF.js';
 import { RECT, F_MAIN, PHASE, FONT } from '../config.js';
 import { drawSat } from '../render/SatArt.js';
+import { drawArm3D, ARM_STOW, ARM_SHOULDER, ARM_REACH } from '../render/Arm3D.js';
+import { drawSprite } from '../render/Sprites.js';
 
 const R = RECT.main, CX = R.x + R.w / 2, CY = R.y + R.h / 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const HOLD = 1.25;      // range the approach autopilot stops and holds at (12.5 m)
+const CATCH = 1.4;      // range at which the manipulator can take a drifting object (14 m)
 const TERMINAL = 14;
 const TURN = 0.11;       // seeker turn rate, rad/s: sluggish — a ship that keeps sliding sideways out-turns it   // range inside which a warhead's seeker no longer corrects
 const eo = (k) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
@@ -18,7 +22,7 @@ export class World {
 
   reset() {
     this.ents = []; this.shots = []; this.blasts = []; this.lasers = []; this.parts = []; this.marks = []; this.muzzle = null; this.side = 1;
-    this.beamFx = null; this.box = null; this.supply = null; this.vesper = null; this.auto = null;
+    this.beamFx = null; this.laserFx = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.auto = null;
     this.cool = 0; this.kills = 0;
   }
 
@@ -38,6 +42,7 @@ export class World {
     for (const b of this.blasts) mv(b.p);
     for (const q of this.parts) mv(q.p);
     for (const m of this.marks) mv(m.p);
+    if (this.box && !this.box.done) mv(this.box.p);
   }
   vesperPos() { const o = this.g.off; return [-o[0], -o[1], Math.max(1.2, this.vesper.range)]; }
   spawnSwarm(n, shield = -1) {
@@ -46,6 +51,14 @@ export class World {
       this.ents.push({ kind: 'drone', a0: a0 + rnd(-0.2, 0.2), b0: b0 + rnd(-0.13, 0.13), ph: rnd(0, 6.28), r: 115, rT: rnd(38, 54), t: 0,
         shield: typeof shield === 'function' ? shield(i) : shield, fireT: rnd(3, 8), p: [0, 0, 115], speed: 0, flash: 0 });
     }
+    this.newTune('swarm');   // the swarm flies on one control carrier: match it and they all drop
+  }
+
+  // A carrier to match: hold the right button, mouse left/right = frequency, up/down = amplitude.
+  newTune(kind, extra = {}) {
+    const g = this.g; let f, a;
+    do { f = rnd(1.2, 5.4); a = rnd(50, 200); } while (Math.abs(f - g.wave.f) < 1 && Math.abs(a - g.wave.a) < 50);
+    this.tune = { kind, f, a, hold: 0, tick: 0, match: 0, done: false, ...extra };
   }
   // Stage boss: a hostile satellite that holds station ahead, cycles its shield colour and launches.
   spawnBoss() {
@@ -53,30 +66,29 @@ export class World {
   }
   spawnFlak(from) { this.ents.push({ kind: 'flak', p: from.slice(), d: v3.scale(v3.norm(from), -1), speed: 27, fuse: rnd(4.5, 8), shield: -1, flash: 0 }); }
   spawnLaser(color) { this.lasers.push({ color, t: 0, dur: 3.4, ang: rnd(-0.5, 0.5), done: false }); this.g.audio.sweep(1.6, 300, 1500, 0.08); }
-  spawnBox() { this.box = { a0: rnd(-0.18, 0.18), b0: rnd(-0.05, 0.14), ang: rnd(0, 6), progress: 0, done: false, p: [0, 0, 30], tick: 0 }; }
+  // A chunk of wreckage holding station ahead of us on the track, tumbling. It does not come to us:
+  // navigation flies the ship up to it, stops inside the arm's reach, and holds still.
+  spawnBox() { this.box = { p: [rnd(-2.6, 2.6), rnd(-1.4, 2), 42], progress: 0, done: false, tick: 0, rot: rnd(0, 6), spin: rnd(0.15, 0.35) * (Math.random() < 0.5 ? -1 : 1), vr: 0, locked: false, rt: 0 }; }
   spawnSupply() { this.supply = { t: 0, p: [25, -90, 70] }; }
   spawnVesper() { this.vesper = { range: 100, roll: 0.9, hp: 100, aligned: false, docked: false }; }
 
   // ---------- weapons ----------
+  // The main weapon is a pulsed laser. It arrives at once, it carries the colour-gun phase it was
+  // fired in (so it only bites a shield of the same colour), and every pulse drains the capacitor:
+  // no firing again until it has recharged. Light carries almost no momentum, so there is no recoil.
   fire(mx, my) {
     const g = this.g;
-    if (this.cool > 0 || this.shots.length >= 4) return;
-    const { e, dirW } = this.pick(mx, my);
-    let target = v3.scale(dirW, 55);
-    if (e) { // fire-control: the interceptor is fused at where the locked target will be on arrival
-      const T = v3.len(e.p) / 150 + 0.08;
-      target = e.d ? v3.add(e.p, v3.scale(e.d, e.speed * this.closing() * T)) : e.p.slice();
-    }
-    const depth = Math.max(3.5, v3.len(target));
-    target = v3.scale(v3.norm(target), depth);
-    this.side = -this.side;
-    const from = quat.rot(g.body.q, [1.5 * this.side, -1.5, 1.2]);
-    this.shots.push({ target, from, t: 0, T: depth / 150 + 0.08 });
-    this.muzzle = { side: this.side, t: 0 };
-    // launch recoil: the tube is off the centre of mass, so every shot nudges the attitude
-    const w = g.body.w; w[1] -= this.side * 0.045; w[0] -= 0.02 + Math.random() * 0.015; w[2] += this.side * 0.02;
-    g.body.extSpike = Math.min(1.5, g.body.extSpike + 0.12); g.shake = Math.min(1, g.shake + 0.05);
-    this.cool = 0.2; g.audio.launch();
+    if (g.charge < 1) { g.audio.tick(); return; }
+    g.charge = 0; this.side = -this.side;
+    const { e, dirW } = this.pick(mx, my), to = e ? e.p.slice() : v3.scale(dirW, 600);
+    this.laserFx = { to, t: 0, col: PHASE[g.phase].col, side: this.side };
+    g.audio.beam();
+    const v = this.vesper;
+    if (!e && v && !v.docked) { const vp = this.vesperPos(); if (Math.acos(clamp(v3.dot(v3.norm(vp), dirW), -1, 1)) < 0.07) this.hitVesper(); }
+    if (!e) return;                                        // a miss is just a line of light going nowhere
+    const was = this.ents.includes(e);
+    if (this.damage(e)) { if (was && !this.ents.includes(e)) { this.blasts.push({ p: to, t: 0, dur: 0.9, R: 10, own: true }); g.blastNear(to, 6e5); } }
+    else this.blasts.push({ p: to, t: 0, dur: 0.3, R: 3, own: true, weak: true });   // wrong phase: the shield shrugs it off
   }
 
   // World-space burst: fast sparks, slow embers, tumbling debris.
@@ -115,7 +127,7 @@ export class World {
       if (e.hp > 0) return true;
       for (let k = 0; k < 4; k++) this.boom(v3.add(e.p, [rnd(-6, 6), rnd(-4, 4), rnd(-3, 3)]), 1.3, k % 2 ? '#ffffff' : g.th.hot);
       this.blasts.push({ p: e.p.slice(), t: 0, dur: 1.4, R: 22, own: false });
-      g.shake = 1; g.flash = 0.8; g.audio.explosion(1); g.setBanner('ЦЕЛЬ УНИЧТОЖЕНА · INTRUDER DESTROYED');
+      g.shake = 1; g.flash = 0.8; g.audio.explosion(1); g.setBanner('入侵者已摧毁'); g.blastNear(e.p, 5e6);
     }
     const i = this.ents.indexOf(e); if (i >= 0) this.ents.splice(i, 1);
     this.kills++;
@@ -137,6 +149,23 @@ export class World {
   update(dt) {
     const g = this.g, cf = this.closing();
     this.cool -= dt;
+    const tn = this.tune;
+    if (tn && !tn.done) {
+      if (tn.kind === 'swarm' && !this.ents.some((e) => e.kind === 'drone')) this.tune = null;
+      else {
+        if (g.drag) { g.wave.f = 0.8 + 5.2 * clamp((g.mx - R.x) / R.w, 0, 1); g.wave.a = 220 - 200 * clamp((g.my - R.y) / R.h, 0, 1); }
+        tn.match = (1 - Math.min(1, Math.abs(g.wave.f - tn.f) / 1.0)) * (1 - Math.min(1, Math.abs(g.wave.a - tn.a) / 80));
+        if (g.drag && tn.match > 0.8) { tn.hold += dt; if ((tn.tick -= dt) <= 0) { tn.tick = 0.12; g.audio.tick(); } }
+        else tn.hold = Math.max(0, tn.hold - dt * 2);
+        if (tn.hold > 0.9) {
+          tn.done = true; g.audio.relay(true); g.audio.sweep(0.5, 300, 1800, 0.1); g.flash = Math.min(1, g.flash + 0.25);
+          if (tn.kind === 'swarm') { // carrier hijacked: every drone on it goes dark
+            for (const e of this.ents.filter((x) => x.kind === 'drone')) { this.boom(e.p, 0.6, g.th.hot); this.marks.push({ p: e.p.slice(), t: 0 }); this.remove(e); this.kills++; }
+            g.audio.explosion(0.4); this.tune = null;
+          }
+        }
+      }
+    }
     const a = this.auto;
     if (a) {
       const vz = this.vesper;
@@ -178,15 +207,15 @@ export class World {
       e.p = v3.add(e.p, v3.scale(e.d, e.speed * cf * dt));
       const out = v3.dot(e.p, e.d) > 0;   // past its closest approach
       if (e.kind === 'warhead') {
-        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(14, e.p, 22000); }
+        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(14, e.p, 1.6e6); }
         else if (out && !e.passed) {
           e.passed = true;
           if (L < 16) { // proximity fuse on a near miss: no hull damage, but the blast still shoves us
             this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); this.boom(e.p, 0.7, g.th.hot);
-            g.blastNear(e.p, 30000); g.setBanner('БЛИЗКИЙ РАЗРЫВ · NEAR MISS — НЕТ ПОВРЕЖДЕНИЙ');
-          } else if (L < 34) { g.audio.sweep(0.4, 900, 160, 0.08); g.setBanner('УКЛОНЕНИЕ ✓ EVADED · 躲开了'); }
+            g.blastNear(e.p, 1.6e6); g.setBanner('近炸');
+          } else if (L < 34) { g.audio.sweep(0.4, 900, 160, 0.08); g.setBanner('躲开了'); }
         } else if (out && L > 40) this.remove(e);
-      } else if (L < e.fuse) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.5, R: 5, own: false }); g.hull -= 3; g.blastNear(e.p, 15000); }
+      } else if (L < e.fuse) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.5, R: 5, own: false }); g.hull -= 3; g.blastNear(e.p, 4e5); }
       else if (out) this.remove(e);
     }
 
@@ -201,7 +230,7 @@ export class World {
       let killed = 0;
       for (const e of near) if (this.damage(e)) killed++;
       if (hv) this.hitVesper();
-      if (killed || hv) { this.blasts.push({ p: s.target, t: 0, dur: 0.9, R: 10, own: true }); this.boom(s.target, 1.2, '#ffffff'); g.blastNear(s.target, 90000); }
+      if (killed || hv) { this.blasts.push({ p: s.target, t: 0, dur: 0.9, R: 10, own: true }); this.boom(s.target, 1.2, '#ffffff'); g.blastNear(s.target, 6e5); }
       else this.blasts.push({ p: s.target, t: 0, dur: 0.3, R: 3, own: true, weak: true });   // shield shrugged it off
     }
     for (const b of this.blasts.slice()) {
@@ -212,8 +241,8 @@ export class World {
       l.t += dt;
       if (!l.done && l.t >= l.dur / 2) {
         l.done = true;
-        if (g.phase !== l.color) { g.hullHit(9, [rnd(-3, 3), rnd(-3, 3), 3], 14000); g.setBanner('ЛАЗЕР: ПОПАДАНИЕ · LASER HIT — PHASE MISMATCH'); }
-        else { g.audio.tick(); g.setBanner('ФАЗОВЫЙ СДВИГ ✓ PHASE-SHIFT THROUGH'); }
+        if (g.phase !== l.color) { g.hullHit(9, [rnd(-3, 3), rnd(-3, 3), 3], 3e5); g.setBanner('相位不对'); }
+        else { g.audio.tick();  }
       }
       if (l.t > l.dur) this.lasers.splice(this.lasers.indexOf(l), 1);
     }
@@ -222,27 +251,39 @@ export class World {
     for (const m of this.marks) m.t += dt;
     this.marks = this.marks.filter((m) => m.t < 0.9);
     if (this.muzzle && (this.muzzle.t += dt) > 0.12) this.muzzle = null;
+    if (this.laserFx && (this.laserFx.t += dt) > 0.2) this.laserFx = null;
     if (this.beamFx && (this.beamFx.t += dt) > 0.4) this.beamFx = null;
 
     const bx = this.box;
     if (bx && !bx.done) {
-      bx.ang += dt * 0.25;
-      bx.p = v3.scale(angDir(bx.a0 + Math.sin(bx.ang) * 0.16, bx.b0 + Math.cos(bx.ang * 1.3) * 0.1), 30);
-      const pr = g.proj(bx.p);
-      bx.locked = pr.vis && Math.hypot(g.mx - pr.x, g.my - pr.y) < 50 && g.body.rateDeg < 6;
-      bx.progress = clamp(bx.progress + (bx.locked ? dt / 4.5 : -dt * 0.06), 0, 1);
+      bx.rot += bx.spin * dt;
+      // Closing along the track is set by thrust relative to cruise (↑ closes, cruise holds, slow backs
+      // off), and the allowed rate shrinks with range the way real approach corridors do.
+      let vz = (g.spd - 1) * Math.max(0.16, Math.min(8, bx.p[2] * 0.22));
+      // Arriving: the approach autopilot brakes us to a stop at arm's length and then holds the
+      // range by itself, whatever the throttle says — you cannot ram it by leaving the speed up.
+      if (vz > 0) vz = Math.min(vz, Math.max(0, (bx.p[2] - HOLD) * 0.9));
+      bx.p[2] -= vz * dt; bx.vr = vz * 10;                                       // closing speed, m/s
+      if (bx.p[2] < 0.75) { // ran into it
+        bx.p[2] = 2.4; g.hull -= 4; g.alertT = 1.2; g.shake = Math.min(1, g.shake + 0.4); g.audio.explosion(0.4);
+        g.lastImp = { ...g.body.applyImpulse([0, 0, -900], [1.2, 0.6, 2.5]), t: g.time, src: '碰撞' }; g.setBanner('撞上了');
+      }
+      const tb = v3.scale(quat.rotInv(g.body.q, bx.p), 10);                      // wreck in body axes, m
+      bx.inReach = tb[2] > 5 && v3.len(v3.sub(tb, ARM_SHOULDER)) < ARM_REACH - 0.8 && Math.abs(tb[0] / tb[2]) < 0.8 && Math.abs(tb[1] / tb[2]) < 0.5;
+      bx.locked = bx.inReach && g.body.rateDeg < 8 && Math.abs(bx.vr) < 1.5;     // inside the arm's reach, and holding still
+      bx.progress = clamp(bx.progress + (bx.locked ? dt / 4.5 : -dt * 0.4), 0, 1);
       if (bx.locked && (bx.tick -= dt) <= 0) { bx.tick = 0.25; g.audio.tick(); }
-      if (bx.progress >= 1) { bx.done = true; g.audio.relay(true); }
-    }
+      if (bx.progress >= 1) { bx.done = true; bx.rt = 0; g.audio.relay(true); }
+    } else if (bx) bx.rt += dt;   // the arm is hauling it in
     const sp = this.supply;
     if (sp) {
       sp.t += dt; sp.p = v3.lerp([25, -90, 70], [0.6, -2.4, 5], eo(sp.t / 6));
-      if (sp.t >= 6) { this.supply = null; g.prop = 100; g.hull = Math.min(100, g.hull + 35); g.audio.relay(true); g.setBanner('СНАБЖЕНИЕ ПРИНЯТО · RESUPPLY — 200 OK'); }
+      if (sp.t >= 6) { this.supply = null; g.prop = 100; g.hull = Math.min(100, g.hull + 35); g.audio.relay(true); g.setBanner('补给完成'); }
     }
     const v = this.vesper;
     if (v && !v.docked) {
       v.roll += dt * 0.02;
-      v.aligned = Math.hypot(g.off[0], g.off[1]) < 5 && g.body.pointingErrorDeg([0, 0, 1]) < 5 && Math.abs(g.rollErr()) < 0.14 && g.body.rateDeg < 4;
+      v.aligned = Math.hypot(g.off[0], g.off[1]) < 14 && g.body.pointingErrorDeg([0, 0, 1]) < 12 && Math.abs(g.rollErr()) < 0.4 && g.body.rateDeg < 10;
       v.range = v.aligned ? v.range - dt * 2.3 * g.spd : Math.min(100, v.range + dt * 0.5);
       if (v.range <= 0) { v.range = 0; v.docked = true; }
     }
@@ -270,7 +311,7 @@ export class World {
       const pr = g.proj(this.vesperPos());
       if (pr.vis) {
         const s = clamp(F_MAIN * 5 / Math.max(1.2, v.range), 12, 340);
-        drawSat(c, pr.x, pr.y, s * 0.42, { t: g.time, roll: g.rollErr(), variant: 'rival', line: '#c9b3ff', accent: v.aligned ? '#ffffff' : '#9a86ff', panel: '#1c1840', body: '#1c1433', hp: v.hp / 100 });
+        if (!drawSprite(c, 'vesper', pr.x, pr.y, s * 3.4, g.rollErr())) drawSat(c, pr.x, pr.y, s * 0.42, { t: g.time, roll: g.rollErr(), variant: 'rival', line: '#c9b3ff', accent: v.aligned ? '#ffffff' : '#9a86ff', panel: '#1c1840', body: '#1c1433', hp: v.hp / 100 });
         c.fillStyle = '#c9b3ff'; c.font = `600 14px ${FONT.gost}`; c.fillText(`VESPER · ${(v.range * 10).toFixed(0)} m · CORE ${Math.max(0, v.hp)}%`, pr.x + s * 0.8 + 10, pr.y - s * 0.8 - 6);
       }
     }
@@ -279,22 +320,42 @@ export class World {
       const pr = g.proj(this.supply.p), tl = g.proj(v3.add(this.supply.p, [3, -14, 9]));
       if (pr.vis) {
         if (tl.vis) { c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 3; c.beginPath(); c.moveTo(tl.x, tl.y); c.lineTo(pr.x, pr.y); c.stroke(); }
-        c.fillStyle = '#aaffcc'; c.beginPath(); c.moveTo(pr.x, pr.y - 12); c.lineTo(pr.x + 8, pr.y + 8); c.lineTo(pr.x - 8, pr.y + 8); c.closePath(); c.fill();
-        c.font = `600 14px ${FONT.gost}`; c.fillText('«ПРОГРЕСС» · SUPPLY · 200 OK', pr.x + 16, pr.y);
+        const ss = clamp(F_MAIN * 2.2 / pr.z, 16, 300);
+        if (!drawSprite(c, 'rocket', pr.x, pr.y, ss)) { c.fillStyle = '#aaffcc'; c.beginPath(); c.moveTo(pr.x, pr.y - 12); c.lineTo(pr.x + 8, pr.y + 8); c.lineTo(pr.x - 8, pr.y + 8); c.closePath(); c.fill(); }
+        c.fillStyle = '#aaffcc'; c.font = `600 16px ${FONT.gost}`; 
       }
     }
-    // black box
+    // the wreck, and the manipulator arm (a real 3-D arm in the ship's own frame) taking it
     const bx = this.box;
-    if (bx && !bx.done) {
-      const pr = g.proj(bx.p);
-      if (pr.vis) {
-        c.save(); c.translate(pr.x, pr.y); c.rotate(g.time * 0.9); c.strokeStyle = th.fg; c.lineWidth = 2.5; c.strokeRect(-13, -9, 26, 18); c.beginPath(); c.moveTo(-13, -9); c.lineTo(13, 9); c.stroke(); c.restore();
-        c.strokeStyle = th.dim; c.lineWidth = 2; c.beginPath(); c.arc(pr.x, pr.y, 50, 0, 7); c.stroke();
-        c.strokeStyle = bx.locked ? '#ffffff' : th.fg; c.lineWidth = 6; c.beginPath(); c.arc(pr.x, pr.y, 50, -Math.PI / 2, -Math.PI / 2 + bx.progress * Math.PI * 2); c.stroke();
-        c.fillStyle = th.fg; c.font = `600 15px ${FONT.gost}`;
-        c.fillText(`ЧЁРНЫЙ ЯЩИК · BLACK BOX  ${(bx.progress * 100).toFixed(0)}%`, pr.x + 60, pr.y - 8);
-        c.fillStyle = bx.locked ? '#ffffff' : th.hot; c.fillText(bx.locked ? 'ЗАХВАТ · LOCK' : (g.body.rateDeg >= 6 ? 'RATE > 6°/s — STABILISE' : 'HOLD RETICLE ON TARGET'), pr.x + 60, pr.y + 12);
+    if (bx) {
+      const F = F_MAIN, tb = v3.scale(quat.rotInv(g.body.q, bx.p), 10);            // wreck in body axes, metres
+      const reach = bx.done ? 1 : eo(bx.progress / 0.75), haul = bx.done ? eo(bx.rt / 1.5) : 0;
+      const k = bx.done ? 1 - haul : reach, tip = [ARM_STOW[0] + (tb[0] - ARM_STOW[0]) * k, ARM_STOW[1] + (tb[1] - ARM_STOW[1]) * k, ARM_STOW[2] + (tb[2] - ARM_STOW[2]) * k];
+      const bp = bx.done ? tip : tb;                                               // once latched it rides the effector
+      if (bp[2] > 0.6) {
+        const sx = CX + F * bp[0] / bp[2], sy = CY - F * bp[1] / bp[2], sz = clamp(F * 5.2 / bp[2], 16, 560);
+        if (!drawSprite(c, 'wreck', sx, sy, sz, bx.rot) && !drawSprite(c, 'recorder', sx, sy, sz, bx.rot)) {
+          c.save(); c.translate(sx, sy); c.rotate(bx.rot); c.strokeStyle = th.fg; c.fillStyle = '#2a2f33'; c.lineWidth = 2;
+          c.beginPath(); c.moveTo(-sz * 0.4, -sz * 0.1); c.lineTo(-sz * 0.1, -sz * 0.36); c.lineTo(sz * 0.38, -sz * 0.2); c.lineTo(sz * 0.2, sz * 0.12); c.lineTo(sz * 0.42, sz * 0.34); c.lineTo(-sz * 0.2, sz * 0.3); c.closePath(); c.fill(); c.stroke(); c.restore();
+        }
+        if (!bx.done) {
+          // range and closing speed are the two numbers this job is flown on
+          const rr = Math.max(26, sz * 0.6), rng = v3.len(tb), col = bx.locked ? '#ffffff' : bx.inReach ? th.fg : th.dim;
+          c.strokeStyle = col; c.lineWidth = 2; c.beginPath();
+          for (const [qx, qy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(sx + qx * rr, sy + qy * (rr - 12)); c.lineTo(sx + qx * rr, sy + qy * rr); c.lineTo(sx + qx * (rr - 12), sy + qy * rr); }
+          c.stroke();
+          c.fillStyle = col; c.font = `700 20px ${FONT.mono}`; c.textAlign = 'left';
+          c.fillText(`${rng.toFixed(0)} m`, sx + rr + 10, sy - 4);
+          c.font = `16px ${FONT.mono}`; c.fillStyle = Math.abs(bx.vr) > 1.5 && rng < 60 ? th.hot : col;
+          c.fillText(`${bx.vr >= 0 ? '▼' : '▲'} ${Math.abs(bx.vr).toFixed(1)} m/s`, sx + rr + 10, sy + 18);
+          if (bx.progress > 0) { c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.beginPath(); c.arc(sx, sy, rr + 10, -Math.PI / 2, -Math.PI / 2 + bx.progress * Math.PI * 2); c.stroke(); }
+        }
+      } else if (!bx.done) { // behind or beside us: point at it
+        const an = Math.atan2(-tb[1], tb[0]);
+        c.save(); c.translate(CX + Math.cos(an) * 480, CY + Math.sin(an) * 290); c.rotate(an); c.fillStyle = th.fg;
+        c.beginPath(); c.moveTo(18, 0); c.lineTo(-10, -11); c.lineTo(-10, 11); c.closePath(); c.fill(); c.restore();
       }
+      if (bx.done || bx.progress > 0.02) drawArm3D(c, tip, { F, cx: CX, cy: CY, close: bx.done ? 1 : clamp((bx.progress - 0.75) / 0.2, 0, 1) });
     }
     // hostiles
     const locked = g.mode === 'play' ? this.pick(g.mx, g.my).e : null;
@@ -320,6 +381,7 @@ export class World {
           c.beginPath(); c.arc(q.x, q.y, Math.min(160, F_MAIN * (0.35 + age * 0.9) / q.z), 0, 7); c.fill();
         });
         c.globalAlpha = 1;
+        if (!drawSprite(c, 'warhead', pr.x, pr.y, Math.max(16, rn * 3.6))) {
         const tl = g.proj(v3.sub(e.p, v3.scale(e.d, 6)));
         if (tl.vis) {
           const rt = Math.min(300, F_MAIN * 0.55 / tl.z);
@@ -336,24 +398,34 @@ export class World {
         c.fillStyle = gr; c.beginPath(); c.arc(pr.x, pr.y, rn, 0, 7); c.fill();
         c.strokeStyle = th.fg; c.lineWidth = 1.5; c.stroke();
         c.beginPath(); c.arc(pr.x, pr.y, rn * 0.55, 0, 7); c.stroke();
+        }
         const q = s + 12; c.strokeStyle = pr.z < 35 ? '#ffffff' : th.fg; c.lineWidth = 1.5; c.beginPath();
         for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(pr.x + sx * q, pr.y + sy * (q - 7)); c.lineTo(pr.x + sx * q, pr.y + sy * q); c.lineTo(pr.x + sx * (q - 7), pr.y + sy * q); }
         c.stroke();
         c.fillStyle = th.fg; c.font = `12px ${FONT.mono}`; c.fillText((pr.z * 10).toFixed(0), pr.x + q + 4, pr.y + q);
       } else if (e.kind === 'boss') {
         const bs = clamp(F_MAIN * 2.6 / pr.z, 8, 110);
-        drawSat(c, pr.x, pr.y, bs, { t: g.time, roll: Math.sin(e.t * 0.4) * 0.12, variant: 'intruder', line: th.fg, accent: PHASE[e.shield].col, panel: '#2a1612', body: '#1a100c', flash: e.flash > 0.12, hp: e.hp / e.max });
+        if (drawSprite(c, 'intruder', pr.x, pr.y, bs * 7.2, Math.sin(e.t * 0.4) * 0.12, e.flash > 0.12 ? 0.55 : 1)) {
+          // the lens takes the colour of the shield it is running
+          c.globalCompositeOperation = 'lighter'; const eg = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, bs * 0.55);
+          eg.addColorStop(0, PHASE[e.shield].col); eg.addColorStop(1, 'rgba(0,0,0,0)'); c.globalAlpha = 0.75 + 0.25 * Math.sin(e.t * 4); c.fillStyle = eg; c.beginPath(); c.arc(pr.x, pr.y, bs * 0.55, 0, 7); c.fill();
+          c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+        } else drawSat(c, pr.x, pr.y, bs, { t: g.time, roll: Math.sin(e.t * 0.4) * 0.12, variant: 'intruder', line: th.fg, accent: PHASE[e.shield].col, panel: '#2a1612', body: '#1a100c', flash: e.flash > 0.12, hp: e.hp / e.max });
         s = bs * 1.5;
         c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(pr.x - 90, pr.y - bs * 2.9 - 16, 180, 10);
         c.fillStyle = th.hot; c.fillRect(pr.x - 88, pr.y - bs * 2.9 - 14, 176 * e.hp / e.max, 6);
-        c.fillStyle = th.fg; c.font = `700 15px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('НАРУШИТЕЛЬ · INTRUDER', pr.x, pr.y - bs * 2.9 - 24); c.textAlign = 'left';
+        c.fillStyle = th.fg; c.font = `700 15px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('入侵者', pr.x, pr.y - bs * 2.9 - 24); c.textAlign = 'left';
       } else if (e.kind === 'drone') {
+        if (!drawSprite(c, 'drone', pr.x, pr.y, Math.max(18, s * 3.4), Math.sin(e.t * 0.8 + e.ph) * 0.3)) {
         c.save(); c.translate(pr.x, pr.y); c.rotate(e.t * 2 + e.ph); c.strokeStyle = th.fg; c.lineWidth = 2;
         c.beginPath(); for (let k = 0; k < 3; k++) { const a = k * 2.094; c.lineTo(Math.cos(a) * s * 1.3, Math.sin(a) * s * 1.3); } c.closePath(); c.stroke();
         c.fillStyle = th.hot; c.fillRect(-2.5, -2.5, 5, 5); c.restore();
+        }
       } else {
+        if (!drawSprite(c, 'flak', pr.x, pr.y, Math.max(14, s * 2.2), g.time * 3 + e.fuse)) {
         c.strokeStyle = '#ffffff'; c.lineWidth = 2; const q = Math.max(4, s * 0.5);
         c.beginPath(); c.moveTo(pr.x - q, pr.y - q); c.lineTo(pr.x + q, pr.y + q); c.moveTo(pr.x + q, pr.y - q); c.lineTo(pr.x - q, pr.y + q); c.stroke();
+        }
       }
       if (e.shield >= 0) {
         const col = PHASE[e.shield].col;
@@ -361,43 +433,27 @@ export class World {
         c.fillStyle = col; c.font = `700 15px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(PHASE[e.shield].name, pr.x, pr.y - s - 14); c.textAlign = 'left';
       }
       // how to deal with it, spelled out under every hostile
-      let tag, tcol = th.fg;
-      if (e.shield >= 0 && e.shield !== g.phase) { tag = `СНАЧАЛА [${e.shield + 1}] · PRESS ${e.shield + 1} FIRST`; tcol = PHASE[e.shield].col; }
-      else if (e.kind === 'warhead' && pr.z < 35) { tag = 'ПРОБЕЛ+WASD · DODGE / ЛКМ'; tcol = '#ffffff'; }
-      else if (e.kind === 'boss') tag = '✓ ФАЗА СОВПАЛА · PHASE OK — ЛКМ / ЛУЧ';
-      else if (e.kind === 'drone') tag = 'ПКМ-ЛУЧ · RMB BEAM / ЛКМ';
-      else if (e.kind === 'flak') tag = 'ЗЕНИТКА · FLAK — ЛКМ / DODGE';
-      else tag = e.shield >= 0 ? '✓ ЛКМ · CLICK' : 'ЛКМ · CLICK';
-      c.fillStyle = tcol; c.globalAlpha = 0.9; c.font = `600 12px ${FONT.gost}`; c.textAlign = 'center';
-      c.fillText(tag, pr.x, pr.y + s + 30); c.textAlign = 'left'; c.globalAlpha = 1;
+      let tag = null, tcol = th.fg;
+      if (e.shield >= 0 && e.shield !== g.phase) { tag = `按 ${e.shield + 1}`; tcol = PHASE[e.shield].col; }
+      else if (e.kind === 'warhead' && pr.z < 35) { tag = '躲'; tcol = '#ffffff'; }
+      if (tag) { c.fillStyle = tcol; c.font = `700 20px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(tag, pr.x, pr.y + s + 36); c.textAlign = 'left'; }
       if (e === locked) { // fire-control lock: a click anywhere near here will be fused on this target
         c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.setLineDash([7, 5]); c.lineDashOffset = -g.time * 30;
         c.beginPath(); c.arc(pr.x, pr.y, s + 20, 0, 7); c.stroke(); c.setLineDash([]);
         c.beginPath(); c.moveTo(g.mx, g.my); c.lineTo(pr.x, pr.y); c.globalAlpha = 0.35; c.stroke(); c.globalAlpha = 1;
       }
     }
-    // interceptors: a hot head on a tapering exhaust streak
-    c.lineCap = 'round';
-    for (const s of this.shots) {
-      const k = s.t / s.T;
-      const a = g.proj(v3.lerp(s.from, s.target, clamp(k - 0.28, 0, 1))), b = g.proj(v3.lerp(s.from, s.target, k));
-      if (!a.vis || !b.vis) continue;
-      const hr = clamp(F_MAIN * 0.5 / b.z, 2.5, 26);
-      const lg = c.createLinearGradient(a.x, a.y, b.x, b.y); lg.addColorStop(0, 'rgba(255,170,90,0)'); lg.addColorStop(0.7, 'rgba(255,200,140,0.75)'); lg.addColorStop(1, '#ffffff');
-      c.strokeStyle = lg; c.lineWidth = Math.max(2, hr * 0.7); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-      c.globalCompositeOperation = 'lighter';
-      const hg = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, hr * 3.2); hg.addColorStop(0, 'rgba(255,255,255,0.95)'); hg.addColorStop(0.25, 'rgba(255,190,110,0.55)'); hg.addColorStop(1, 'rgba(255,120,40,0)');
-      c.fillStyle = hg; c.beginPath(); c.arc(b.x, b.y, hr * 3.2, 0, 7); c.fill();
-      c.globalCompositeOperation = 'source-over';
-    }
-    c.lineCap = 'butt';
-    // launcher flash at the lower corner of the frame
-    if (this.muzzle) {
-      const al = 0.35 * (1 - this.muzzle.t / 0.12), mx = CX + this.muzzle.side * R.w * 0.46, my = R.y + R.h;
-      c.globalCompositeOperation = 'lighter';
-      const mg = c.createRadialGradient(mx, my, 0, mx, my, 240); mg.addColorStop(0, `rgba(255,240,210,${0.85 * al})`); mg.addColorStop(0.4, `rgba(255,150,60,${0.35 * al})`); mg.addColorStop(1, 'rgba(255,120,40,0)');
-      c.fillStyle = mg; c.fillRect(R.x, R.y + R.h - 260, R.w, 260);
-      c.globalCompositeOperation = 'source-over';
+    // laser pulse: a hard line from the emitter under the frame to wherever it went, in its phase colour
+    const lf = this.laserFx;
+    if (lf) {
+      const q = g.proj(lf.to), al = 1 - lf.t / 0.2, ex = CX + lf.side * R.w * 0.22, ey = R.y + R.h + 30;
+      if (q.vis) {
+        c.lineCap = 'round'; c.globalCompositeOperation = 'lighter';
+        c.strokeStyle = lf.col; c.globalAlpha = 0.45 * al; c.lineWidth = 16; c.beginPath(); c.moveTo(ex, ey); c.lineTo(q.x, q.y); c.stroke();
+        c.globalAlpha = al; c.lineWidth = 6; c.beginPath(); c.moveTo(ex, ey); c.lineTo(q.x, q.y); c.stroke();
+        c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.beginPath(); c.moveTo(ex, ey); c.lineTo(q.x, q.y); c.stroke();
+        c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.lineCap = 'butt';
+      }
     }
     // blasts: white-hot core, anamorphic streak, primary + chromatic shock rings
     for (const b of this.blasts) {
@@ -443,7 +499,7 @@ export class World {
       c.globalAlpha = 1 - k; c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.beginPath();
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(pr.x + sx * q, pr.y + sy * (q - 10)); c.lineTo(pr.x + sx * q, pr.y + sy * q); c.lineTo(pr.x + sx * (q - 10), pr.y + sy * q); }
       c.moveTo(pr.x - 7, pr.y - 7); c.lineTo(pr.x + 7, pr.y + 7); c.moveTo(pr.x + 7, pr.y - 7); c.lineTo(pr.x - 7, pr.y + 7); c.stroke();
-      c.fillStyle = '#ffffff'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('ЦЕЛЬ ПОРАЖЕНА · KILL', pr.x, pr.y - q - 8); c.textAlign = 'left';
+      c.fillStyle = '#ffffff'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('击毁', pr.x, pr.y - q - 8); c.textAlign = 'left';
       c.globalAlpha = 1;
     }
     // beam

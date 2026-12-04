@@ -3,13 +3,19 @@
 import { W, H, RECT, FONT, PHASE, F_MAIN, F_CAM } from '../config.js';
 import { quat } from '../physics/RigidBody6DOF.js';
 import { drawAvatar } from './AvatarRenderer.js';
+import { drawLand, rawRings } from './EarthMap.js';
+import { EarthGL } from './EarthGL.js';
+import { drawHull, JET_POS } from './HullCam.js';
+import { N_ORB, TIME_K } from '../physics/RigidBody6DOF.js';
 
 const DEG = 180 / Math.PI;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const pad = (n, l) => String(Math.max(0, Math.round(n))).padStart(l, '0').slice(-l);
 const clipTo = (c, r) => { c.save(); c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip(); };
-const QL = quat.mul(quat.fromAxisAngle([0, 1, 0], -1.2), quat.fromAxisAngle([1, 0, 0], 0.42));
-const QR = quat.mul(quat.fromAxisAngle([0, 1, 0], 1.25), quat.fromAxisAngle([1, 0, 0], 0.36));
+// hull camera boresights (camera axes -> body axes): looking outboard along each wing, a little down
+const QL = quat.mul(quat.fromAxisAngle([0, 1, 0], -1.2), quat.fromAxisAngle([1, 0, 0], 0.2));
+const QR = quat.mul(quat.fromAxisAngle([0, 1, 0], 1.25), quat.fromAxisAngle([1, 0, 0], 0.18));
+let EGL = null, EGL_TRIED = false;
 
 let bezel = null;
 function buildBezel() {
@@ -24,12 +30,12 @@ function buildBezel() {
     const r = RECT[k];
     plate(r.x - 14, r.y - 14, r.w + 28, r.h + 28);
     c.fillStyle = '#000'; c.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
-    c.fillStyle = '#9fc9c2'; c.font = `600 13px ${FONT.gost}`; c.textBaseline = 'bottom'; c.fillText(labels[k], r.x - 8, r.y - 17);
+    c.fillStyle = '#4c6a65'; c.font = `600 12px ${FONT.gost}`; c.textBaseline = 'bottom'; c.fillText(labels[k], r.x - 8, r.y - 17);
     c.fillStyle = '#6a8f89';
     for (const [dx, dy] of [[-8, -8], [r.w + 8, -8], [-8, r.h + 8], [r.w + 8, r.h + 8]]) { c.beginPath(); c.arc(r.x + dx, r.y + dy, 3, 0, 7); c.fill(); }
   }
   plate(608, 778, 704, 286); plate(1326, 778, 578, 286);
-  c.fillStyle = '#9fc9c2'; c.fillText('ИНДИКАТОРЫ ИН-18 · NIXIE ARRAY', 624, 775); c.fillText('ПУЛЬТ · CONTROL PANEL', 1342, 775);
+  c.fillStyle = '#4c6a65'; c.fillText('ИНДИКАТОРЫ ИН-18', 624, 775); c.fillText('ПУЛЬТ', 1342, 775);
   return cv;
 }
 
@@ -45,7 +51,13 @@ function drawSky(c, r, qcam, F, g) {
     c.globalAlpha = s.m; c.fillRect(x, y, s.m > 0.8 ? 2.5 : 1.6, s.m > 0.8 ? 2.5 : 1.6);
   }
   c.globalAlpha = 1;
-  // Earth limb: directions d with d·nadir_b > cos(ρ). Approximated on screen by a huge circle.
+  // The Earth: ray-traced per pixel when WebGL is there (real surface colours, clouds, air).
+  if (!EGL_TRIED) { EGL_TRIED = true; try { EGL = new EarthGL(); } catch (e) { EGL = null; } }
+  if (EGL && EGL.gl) {
+    EGL.offerRings(rawRings());
+    if (EGL.draw(c, r, quat.rot(qcam, [1, 0, 0]), quat.rot(qcam, [0, 1, 0]), quat.rot(qcam, [0, 0, 1]), F, g.body.alt, 0.9 + g.time * N_ORB, g.time * 7.29e-5 * TIME_K, g.time, g.sun)) return;
+  }
+  // Fallback — Earth limb: directions d with d·nadir_b > cos(ρ). Approximated on screen by a huge circle.
   const rho = Math.asin(6371 / (6371 + Math.max(60, g.body.alt))), cr = Math.cos(rho);
   const nb = quat.rotInv(qcam, [0, -1, 0]);
   const m = Math.hypot(nb[0], nb[1]);
@@ -57,6 +69,11 @@ function drawSky(c, r, qcam, F, g) {
   const gr = c.createRadialGradient(ex, ey, R - 420, ex, ey, R);
   gr.addColorStop(0, th.earthB); gr.addColorStop(0.85, th.earthA); gr.addColorStop(1, th.limb);
   c.fillStyle = gr; c.beginPath(); c.arc(ex, ey, R, 0, 7); c.fill();
+  // real coastlines sliding under us (drawn only once the map data has loaded)
+  c.save(); c.beginPath(); c.arc(ex, ey, R, 0, 7); c.clip(); c.globalAlpha = 0.9;
+  drawLand(c, (v) => { const b2 = quat.rotInv(qcam, v); return b2[2] < 1 ? { vis: false } : { vis: true, x: cx + F * b2[0] / b2[2], y: cy - F * b2[1] / b2[2] }; },
+    g.body.alt, 0.9 + g.time * N_ORB, g.time * 7.29e-5 * TIME_K, th.land || '#4a3018', th.coast || '#a8743c');
+  c.restore();
   c.strokeStyle = th.limb; c.lineWidth = 3; c.beginPath(); c.arc(ex, ey, R + 1, 0, 7); c.stroke();
   c.globalAlpha = 0.25; c.lineWidth = 9; c.beginPath(); c.arc(ex, ey, R + 8, 0, 7); c.stroke();
   // frozen cloud / ice-sheet bands
@@ -151,14 +168,13 @@ function drawThreatScope(c, g) {
   c.strokeStyle = '#ffffff'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + g.sv[0] * 2.4, cy - g.sv[1] * 2.4); c.stroke();
   c.restore();
   c.font = `600 12px ${FONT.gost}`; c.textAlign = 'center'; c.fillStyle = th.fg;
-  c.fillText('ПЛОСКОСТЬ УГРОЗ · THREAT PLANE', cx, cy - Rr - 12);
+  
   c.font = `12px ${FONT.mono}`; c.fillStyle = th.dim;
-  c.fillText(`X ${(-ob[0] * 10).toFixed(0).padStart(4)}  Y ${(-ob[1] * 10).toFixed(0).padStart(4)} m`, cx, cy + Rr + 18);
   if (worst) { // steer cue: slide away from where it will arrive
     const an = Math.atan2(worst.m[1], -worst.m[0]) , dl = Math.hypot(worst.m[0], worst.m[1]);
     const a2 = dl < 0.3 ? 0 : an;
     c.fillStyle = blink ? '#ffffff' : th.hot; c.font = `700 20px ${FONT.gost}`;
-    c.fillText(`УДАР ЧЕРЕЗ ${worst.tgo.toFixed(1)} с · IMPACT — ПРОБЕЛ+WASD`, cx, cy - Rr - 34);
+    c.fillText(`${worst.tgo.toFixed(1)} s`, cx, cy - Rr - 14);
     c.save(); c.translate(cx + Math.cos(a2) * (Rr + 26), cy + Math.sin(a2) * (Rr + 26)); c.rotate(a2);
     c.beginPath(); c.moveTo(18, 0); c.lineTo(-8, -12); c.lineTo(-8, 12); c.closePath(); c.fill(); c.restore();
   }
@@ -171,6 +187,53 @@ function staticNoise(c, r, amt) {
     c.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.14 * (0.5 + amt)})`;
     c.fillRect(r.x + Math.random() * r.w, r.y + Math.random() * r.h, 8 + Math.random() * 90, 1 + (Math.random() < 0.1 ? 2 : 0));
   }
+}
+
+// ---------- carrier tuning ----------
+// Their wave (thick, coloured) and ours (white). Hold the right button: mouse left/right changes our
+// frequency, up/down our amplitude. Lay ours over theirs and keep it there until the bar fills.
+function drawTune(c, g) {
+  const tn = g.world.tune; if (!tn) return;
+  const r = RECT.main, th = g.th, w = 780, h = 150, x = r.x + (r.w - w) / 2, y = r.y + 76, mid = y + h / 2, ph = g.time * 3;
+  const ok = tn.match > 0.8, lock = Math.min(1, tn.hold / 0.9);
+  c.save();
+  c.fillStyle = 'rgba(6,3,2,0.84)'; c.fillRect(x, y, w, h);
+  c.strokeStyle = ok ? '#ffffff' : th.dim; c.lineWidth = ok ? 3 : 1.5; c.strokeRect(x, y, w, h);
+  c.strokeStyle = 'rgba(255,200,120,0.14)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, mid); c.lineTo(x + w, mid);
+  for (let i = 1; i < 8; i++) { c.moveTo(x + w * i / 8, y); c.lineTo(x + w * i / 8, y + h); } c.stroke();
+  c.beginPath(); c.rect(x, y, w, h); c.clip();
+  const wave = (f, a, col, lw, al) => {
+    c.strokeStyle = col; c.lineWidth = lw; c.globalAlpha = al; c.beginPath();
+    for (let px = 0; px <= w; px += 4) { const yy = mid + a * 0.3 * Math.sin(6.2832 * f * px / w + ph); px ? c.lineTo(x + px, yy) : c.moveTo(x, yy); }
+    c.stroke(); c.globalAlpha = 1;
+  };
+  wave(tn.f, tn.a, tn.done ? '#ffffff' : th.fg, 7, 0.85);
+  if (!tn.done) wave(g.wave.f, g.wave.a, '#ffffff', 2.5, g.drag ? 1 : 0.4);
+  c.restore();
+  // lock bar under the scope
+  c.fillStyle = 'rgba(6,3,2,0.84)'; c.fillRect(x, y + h + 6, w, 12);
+  c.fillStyle = ok ? '#ffffff' : th.dim; c.fillRect(x, y + h + 6, w * (tn.done ? 1 : lock), 12);
+  c.font = `700 20px ${FONT.gost}`; c.textAlign = 'left'; c.fillStyle = th.fg;
+  c.fillText(tn.done ? '已锁定' : tn.kind === 'decode' ? `解码 ${tn.n} / ${tn.total}` : '干扰无人机', x, y - 10);
+  c.textAlign = 'right'; c.fillStyle = ok ? '#ffffff' : th.fg;
+  c.fillText(tn.done ? '' : g.drag ? `${Math.round(tn.match * 100)}%` : '按住右键', x + w, y - 10);
+  // phase pad: where our wave sits (left/right = frequency, forward/back = amplitude) and which way to go
+  if (!tn.done) {
+    const ps = 132, px = x + w + 16, py = y + 9, fx = (g.wave.f - 0.8) / 5.2, fy = 1 - (g.wave.a - 20) / 200, df = tn.f - g.wave.f, da = tn.a - g.wave.a;
+    c.fillStyle = 'rgba(6,3,2,0.84)'; c.fillRect(px, py, ps, ps); c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(px, py, ps, ps);
+    c.beginPath(); c.moveTo(px + ps / 2, py); c.lineTo(px + ps / 2, py + ps); c.moveTo(px, py + ps / 2); c.lineTo(px + ps, py + ps / 2); c.globalAlpha = 0.3; c.stroke(); c.globalAlpha = 1;
+    const dx2 = px + fx * ps, dy2 = py + fy * ps, bl = Math.sin(g.time * 9) > 0;
+    c.fillStyle = '#ffffff'; c.beginPath(); c.arc(dx2, dy2, 6, 0, 7); c.fill();
+    c.fillStyle = bl ? '#ffffff' : th.fg; c.beginPath();
+    if (Math.abs(df) > 0.16) { const sgn = Math.sign(df); c.moveTo(dx2 + sgn * 26, dy2); c.lineTo(dx2 + sgn * 12, dy2 - 9); c.lineTo(dx2 + sgn * 12, dy2 + 9); c.closePath(); }
+    if (Math.abs(da) > 13) { const sgn = -Math.sign(da); c.moveTo(dx2, dy2 + sgn * 26); c.lineTo(dx2 - 9, dy2 + sgn * 12); c.lineTo(dx2 + 9, dy2 + sgn * 12); c.closePath(); }
+    c.fill();
+    c.fillStyle = th.fg; c.font = `600 15px ${FONT.gost}`; c.textAlign = 'center';
+    c.fillText('← 频率 →', px + ps / 2, py + ps + 18);
+    c.save(); c.translate(px + ps + 16, py + ps / 2); c.rotate(Math.PI / 2); c.fillText('← 振幅 →', 0, 0); c.restore();
+    c.textAlign = 'left';
+  }
+  c.textAlign = 'left';
 }
 
 // ---------- who is talking ----------
@@ -214,6 +277,7 @@ function drawMain(c, g) {
   c.save();
   if (g.shake > 0.01) c.translate((Math.random() - 0.5) * g.shake * 26, (Math.random() - 0.5) * g.shake * 26);
   drawSky(c, r, g.body.q, F_MAIN, g);
+  g.scenery.draw(c, r, g.body.q, F_MAIN, quat.rotInv);
   drawDust(c, r, g.body.q, F_MAIN, g);
   drawGates(c, g);
   g.world.draw(c, g);
@@ -232,34 +296,31 @@ function drawMain(c, g) {
   if (ab[2] > 0.1 && ax > r.x + 30 && ax < r.x + r.w - 30 && ay > r.y + 30 && ay < r.y + r.h - 30) {
     c.beginPath(); c.arc(ax, ay, 22, 0, 7); c.moveTo(ax - 32, ay); c.lineTo(ax - 14, ay); c.moveTo(ax + 14, ay); c.lineTo(ax + 32, ay);
     c.moveTo(ax, ay - 32); c.lineTo(ax, ay - 14); c.moveTo(ax, ay + 14); c.lineTo(ax, ay + 32); c.stroke();
-    c.font = `600 13px ${FONT.gost}`; c.fillText('ОСЬ УГРОЗЫ · AXIS', ax + 28, ay - 26);
+    c.font = `600 13px ${FONT.gost}`; 
   } else {
     const an = Math.atan2(-ab[1], ab[0]);
     const px = cx + Math.cos(an) * 420, py = cy + Math.sin(an) * 270;
     c.save(); c.translate(px, py); c.rotate(an); c.fillStyle = th.hot; c.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 10);
     c.beginPath(); c.moveTo(34, 0); c.lineTo(-12, -22); c.lineTo(-2, 0); c.lineTo(-12, 22); c.closePath(); c.fill(); c.restore();
     c.fillStyle = th.hot; c.textAlign = 'center'; c.font = `700 22px ${FONT.gost}`;
-    c.fillText('ВОССТАНОВИТЬ ОРИЕНТАЦИЮ · RECOVER ATTITUDE', cx, r.y + r.h - 236); c.textAlign = 'left';
+    c.fillText('SHIFT 回正', cx, r.y + r.h - 236); c.textAlign = 'left';
   }
   // top-left: stage + attitude numerics
   c.fillStyle = th.fg; c.font = `600 17px ${FONT.gost}`;
   c.fillText(g.stageTitle || '', r.x + 26, r.y + 36);
   c.font = `14px ${FONT.mono}`; c.fillStyle = th.dim;
   const w = g.body.w;
-  c.fillText(`ωx ${(w[0] * DEG).toFixed(1).padStart(6)}  ωy ${(w[1] * DEG).toFixed(1).padStart(6)}  ωz ${(w[2] * DEG).toFixed(1).padStart(6)} °/s`, r.x + 26, r.y + 58);
-  c.fillText(`ALT ${g.body.alt.toFixed(1)} km   ΔV ${Math.hypot(...g.body.vel).toFixed(2)} m/s   ERR ${g.body.pointingErrorDeg([0, 0, 1]).toFixed(1)}°`, r.x + 26, r.y + 76);
   // throttle ladder
-  c.font = `600 13px ${FONT.gost}`; c.fillStyle = th.fg; c.fillText('ТЯГА · THR  ↑↓', r.x + 26, r.y + 112);
+  c.font = `600 13px ${FONT.gost}`; c.fillStyle = th.fg; c.fillText('航速  Z X', r.x + 26, r.y + 112);
   for (let i = 0; i < 4; i++) {
     const y = r.y + 122 + (3 - i) * 20, on = i <= g.gear;
     c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(r.x + 26, y, 40 + i * 9, 14);
     if (on) { c.fillStyle = i === 0 && g.gear === 0 ? th.hot : i >= 2 ? '#ffffff' : th.fg; c.fillRect(r.x + 28, y + 2, 36 + i * 9, 10); }
   }
   c.font = `14px ${FONT.mono}`; c.fillStyle = g.gear === 0 ? th.hot : th.fg;
-  c.fillText(`V ${(7.2 + 0.46 * g.spd).toFixed(2)} km/s`, r.x + 26, r.y + 220);
-  c.fillStyle = th.dim; c.fillText(['SLOW · ALT↓', 'CRUISE', 'FULL · ALT↑', 'BURN · ALT↑↑'][g.gear], r.x + 26, r.y + 238);
+  c.fillStyle = th.dim; c.fillText(['高度↓', '', '高度↑', '高度↑↑'][g.gear], r.x + 26, r.y + 220);
   // top-right: phase
-  c.font = `600 15px ${FONT.gost}`; c.textAlign = 'right'; c.fillStyle = th.fg; c.fillText('ФАЗА ЭЛТ · CRT PHASE', r.x + r.w - 26, r.y + 36);
+  c.font = `600 15px ${FONT.gost}`; c.textAlign = 'right'; c.fillStyle = th.fg; 
   for (let i = 0; i < 3; i++) {
     const x = r.x + r.w - 26 - (3 - i) * 44, y = r.y + 46; const on = g.phase === i;
     c.fillStyle = on ? PHASE[i].col : 'rgba(0,0,0,0.5)'; c.strokeStyle = PHASE[i].col; c.lineWidth = 2;
@@ -273,26 +334,33 @@ function drawMain(c, g) {
     c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(x, r.y + r.h - 36, 220, 12);
     c.fillStyle = col; c.fillRect(x + 2, r.y + r.h - 34, 216 * clamp(v, 0, 1), 8);
   };
-  bar(r.x + 26, `КОРПУС · HULL ${pad(g.hull, 3)}%`, g.hull / 100, g.hull < 35 ? th.hot : th.fg);
-  bar(r.x + r.w - 246, `ЛУЧ · BEAM ${pad(g.charge * 100, 3)}%`, g.charge, g.charge >= 0.5 ? th.fg : th.dim);
+  bar(r.x + 26, `船体 ${pad(g.hull, 3)}%`, g.hull / 100, g.hull < 35 ? th.hot : th.fg);
   // warnings
   c.textAlign = 'center';
   const blink = Math.sin(g.time * 14) > 0;
   if (g.mode === 'play') {
-    if (g.body.rateDeg > 110 && blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ СТРУКТУРНЫЙ ПРЕДЕЛ · STRUCTURAL LIMIT ⚠', cx, r.y + 130); }
-    if (g.corridor > 0.8) { c.fillStyle = th.fg; c.font = `700 20px ${FONT.gost}`; c.fillText('ГРАНИЦА КОРИДОРА · PATROL CORRIDOR LIMIT', cx, r.y + 200); }
+    if (g.body.rateDeg > 110 && blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ 转速过高', cx, r.y + 130); }
+    if (g.corridor > 0.8) { c.fillStyle = th.fg; c.font = `700 20px ${FONT.gost}`; c.fillText('走廊边界', cx, r.y + 200); }
     if (g.strafe[0] || g.strafe[1]) {   // translation thrust arrows
       c.fillStyle = th.fg; c.globalAlpha = 0.75;
       const ax2 = cx + g.strafe[0] * 150, ay2 = cy - g.strafe[1] * 110, an2 = Math.atan2(-g.strafe[1], g.strafe[0]);
       c.save(); c.translate(ax2, ay2); c.rotate(an2); c.beginPath(); c.moveTo(26, 0); c.lineTo(-8, -15); c.lineTo(-8, 15); c.closePath(); c.fill(); c.restore(); c.globalAlpha = 1;
     }
-    if (g.body.alt < 320 && !blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ СХОД С ОРБИТЫ · ORBIT DECAY ⚠', cx, r.y + 168); }
+    if (g.body.alt < 320 && !blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ 高度过低  按 X', cx, r.y + 168); }
   }
   if (g.banner && g.banner.t > 0) {
     c.globalAlpha = clamp(g.banner.t, 0, 1); c.fillStyle = th.fg; c.font = `700 24px ${FONT.gost}`;
     c.fillText(g.banner.text, cx, r.y + r.h - 206); c.globalAlpha = 1;
   }
-  if (g.mode === 'play') drawThreatScope(c, g);
+  if (g.mode === 'play') { drawThreatScope(c, g); drawTune(c, g); }
+  if (g.mode === 'play' && g.goal) {
+    const k = Math.min(1, (g.time - g.goalT) * 3), fresh = g.time - g.goalT < 2.2;
+    c.font = `700 26px ${FONT.gost}`; const gw2 = c.measureText(g.goal).width + 56, gx2 = cx - gw2 / 2, gy2 = r.y + 14 - (1 - k) * 60;
+    c.fillStyle = 'rgba(6,3,2,0.86)'; c.fillRect(gx2, gy2, gw2, 46);
+    c.fillStyle = th.fg; c.fillRect(gx2, gy2, 8, 46);
+    if (fresh && Math.sin(g.time * 14) > 0) { c.strokeStyle = th.fg; c.lineWidth = 3; c.strokeRect(gx2, gy2, gw2, 46); }
+    c.fillStyle = '#fff1d6'; c.textAlign = 'left'; c.fillText(g.goal, gx2 + 30, gy2 + 33);
+  }
   c.textAlign = 'center';
   // stage card
   const sc = g.stageCard;
@@ -308,25 +376,20 @@ function drawMain(c, g) {
   if (g.mode === 'dead') {
     c.fillStyle = 'rgba(0,0,0,0.72)'; c.fillRect(r.x, r.y, r.w, r.h);
     c.fillStyle = th.hot; c.font = `700 70px ${FONT.gost}`; c.fillText(g.dead.ru, cx, cy - 30);
-    c.fillStyle = th.fg; c.font = `500 30px ${FONT.gost}`; c.fillText(g.dead.en, cx, cy + 24);
-    if (blink) { c.font = `600 24px ${FONT.gost}`; c.fillText('[ R ] — ПЕРЕЗАПУСК · REBOOT STAGE · 重启本关', cx, cy + 96); }
+    c.fillStyle = th.fg; c.font = `600 30px ${FONT.gost}`; c.fillText(g.dead.zh || g.dead.en, cx, cy + 24);
+    if (blink) { c.font = `600 24px ${FONT.gost}`; c.fillText('按 R 重新开始这一关', cx, cy + 96); }
   }
   c.textAlign = 'left';
-  // beam tuning preview
-  if (g.drag && g.mode === 'play') {
-    const b = g.beamParams(); const ok = g.charge >= 0.5;
-    c.strokeStyle = ok ? '#ffffff' : th.dim; c.lineWidth = 2; c.setLineDash([10, 7]); c.beginPath();
-    for (let x = 0; x <= r.w; x += 6) { const y = b.y0 + b.amp * Math.sin(2 * Math.PI * b.freq * x / r.w + b.phase); x ? c.lineTo(r.x + x, y) : c.moveTo(r.x + x, y); }
-    c.stroke(); c.setLineDash([]);
-    c.fillStyle = th.fg; c.font = `14px ${FONT.mono}`;
-    c.fillText(`A=${b.amp.toFixed(0)}  f=${b.freq.toFixed(2)}  ${ok ? 'PHASE-LOCK READY' : 'CAPACITOR LOW'}`, g.mx + 24, g.my - 20);
-  }
   // reticle
   if (g.mx > r.x && g.mx < r.x + r.w && g.my > r.y && g.my < r.y + r.h) {
     const col = PHASE[g.phase].col; c.strokeStyle = col; c.lineWidth = 2;
     c.beginPath(); c.arc(g.mx, g.my, 16, 0, 7);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(g.mx + dx * 8, g.my + dy * 8); c.lineTo(g.mx + dx * 30, g.my + dy * 30); }
     c.stroke(); c.fillStyle = col; c.fillRect(g.mx - 1.5, g.my - 1.5, 3, 3);
+    // laser capacitor: the ring fills, and the reticle only goes solid when a pulse is ready
+    const ch = g.charge;
+    c.strokeStyle = ch >= 1 ? '#ffffff' : col; c.globalAlpha = ch >= 1 ? 1 : 0.9; c.lineWidth = ch >= 1 ? 3 : 5;
+    c.beginPath(); c.arc(g.mx, g.my, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch); c.stroke(); c.globalAlpha = 1;
   }
   c.restore();
 }
@@ -345,36 +408,14 @@ function drawCam(c, g, side) {
   clipTo(c, r);
   const qc = quat.mul(g.body.q, side < 0 ? QL : QR);
   drawSky(c, r, qc, F_CAM, g);
+  g.scenery.draw(c, r, qc, F_CAM, quat.rotInv);
   drawDust(c, r, qc, F_CAM, g);
-  const X = (u) => r.x + r.w * u, Y = (v) => r.y + r.h * v;
-  c.lineWidth = 1.5; c.strokeStyle = th.dim;
-  const [tx, ty, tz] = g.rcs;
-  // Both cameras look along the same solar wing, mirrored: hull at the inner edge, a truss boom,
-  // two rows of panels running out to the tip. (The port wing has simply taken more hits.)
-  const U = (u) => X(side < 0 ? 1 - u : u);                 // u = 0 at the hull, 1 at the far edge
-  const N1 = [0.24, 0.50], N2 = [0.20, 1.02], F1 = [1.03, 0.30], F2 = [1.03, 0.60];
-  const P = (a, b) => { const t0 = [N1[0] + (F1[0] - N1[0]) * a, N1[1] + (F1[1] - N1[1]) * a], t1 = [N2[0] + (F2[0] - N2[0]) * a, N2[1] + (F2[1] - N2[1]) * a]; return [U(t0[0] + (t1[0] - t0[0]) * b), Y(t0[1] + (t1[1] - t0[1]) * b)]; };
-  const broken = new Set(side < 0 ? ['1,0', '2,1', '4,0', '5,1'] : ['3,1']);
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) {
-    const p = [P(i / 6, j / 2), P((i + 1) / 6, j / 2), P((i + 1) / 6, (j + 1) / 2), P(i / 6, (j + 1) / 2)];
-    c.beginPath(); p.forEach((q, k) => (k ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath();
-    if (broken.has(i + ',' + j)) { c.globalAlpha = 0.35; c.stroke(); c.globalAlpha = 1; continue; }
-    c.fillStyle = (i + j) % 2 ? '#14273a' : '#1a3048'; c.fill(); c.stroke();
-    const m0 = P((i + 0.5) / 6, j / 2), m1 = P((i + 0.5) / 6, (j + 1) / 2);
-    c.globalAlpha = 0.5; c.beginPath(); c.moveTo(m0[0], m0[1]); c.lineTo(m1[0], m1[1]); c.stroke(); c.globalAlpha = 1;
-  }
-  c.strokeStyle = th.fg; c.lineWidth = 2.5; c.beginPath();
-  let q0 = P(-0.12, 0.5), q1 = P(1, 0.5); c.moveTo(q0[0], q0[1]); c.lineTo(q1[0], q1[1]); c.stroke();        // truss boom
-  c.lineWidth = 1.2; c.beginPath();
-  for (let i = 0; i < 12; i++) { const a0 = P(i / 12, 0.46), a1 = P((i + 0.5) / 12, 0.54); c.moveTo(a0[0], a0[1]); c.lineTo(a1[0], a1[1]); }
-  c.stroke();
-  // hull corner with its RCS quad
-  c.fillStyle = '#20302e'; c.strokeStyle = th.dim; c.lineWidth = 1.5; c.beginPath();
-  c.moveTo(U(-0.02), Y(0.56)); c.lineTo(U(0.20), Y(0.63)); c.lineTo(U(0.25), Y(1.02)); c.lineTo(U(-0.02), Y(1.02)); c.closePath(); c.fill(); c.stroke();
-  c.fillStyle = '#31494a';
-  for (const [u, v] of [[0.12, 0.70], [0.19, 0.82]]) { c.beginPath(); c.arc(U(u), Y(v), 7, 0, 7); c.fill(); c.stroke(); }
-  if (side < 0 ? (ty > 0 || tz < 0) : (ty < 0 || tz > 0)) plume(c, U(0.19), Y(0.82), side < 0 ? Math.PI * 1.1 : -0.25, 78);
-  if (tx !== 0) plume(c, U(0.12), Y(0.70), tx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5, 60);
+  // the ship herself, modelled in 3-D and seen from where this camera is mounted
+  const Q = side < 0 ? QL : QR, jp = JET_POS[side], jets = [], fl = 0.75 + Math.random() * 0.5;
+  if (g.strafe[0] && Math.sign(g.strafe[0]) === -side) jets.push({ pos: jp, dir: [side, 0.1, 0], len: 2.6 * fl });   // push away from this side
+  if (g.strafe[1]) jets.push({ pos: jp, dir: [0, -Math.sign(g.strafe[1]), 0], len: 2.2 * fl });
+  if (g.rcs[2]) jets.push({ pos: jp, dir: [side * 0.5, 0.7, 0.3], len: 1.5 * fl });                                 // wheel unloading burst
+  drawHull(c, r, side, (v) => quat.rotInv(Q, v), F_CAM, quat.rotInv(g.body.q, g.sun), jets);
   if (g.flash > 0.01) { c.fillStyle = `rgba(255,240,220,${Math.min(0.8, g.flash)})`; c.fillRect(r.x, r.y, r.w, r.h); }
   staticNoise(c, r, 0.25 + g.shake);
   c.fillStyle = th.fg; c.font = `13px ${FONT.mono}`;
@@ -410,10 +451,10 @@ function drawDockCam(c, g) {
     c.fillText(`ROLL ERR ${(rollErr * DEG).toFixed(1).padStart(6)}°`, r.x + 12, r.y + r.h - 28);
     c.fillText(`PNT ERR  ${g.body.pointingErrorDeg([0, 0, 1]).toFixed(1).padStart(6)}°`, r.x + 12, r.y + r.h - 12);
     for (let i = 0; i < 4; i++) { c.fillStyle = v.aligned ? '#aaffcc' : '#1d3a33'; c.fillRect(r.x + r.w - 96 + i * 21, r.y + r.h - 26, 15, 12); }
-    c.fillStyle = v.aligned ? '#aaffcc' : th.hot; c.textAlign = 'right'; c.fillText(v.aligned ? 'ALIGN OK · CLOSING' : 'ALIGN —', r.x + r.w - 12, r.y + r.h - 34); c.textAlign = 'left';
+    c.fillStyle = v.aligned ? '#aaffcc' : th.hot; c.textAlign = 'right'; c.fillText(v.aligned ? '已对正 · 靠近中' : '未对正', r.x + r.w - 12, r.y + r.h - 34); c.textAlign = 'left';
   }
   staticNoise(c, r, 0.2 + g.shake);
-  c.fillStyle = th.fg; c.font = `13px ${FONT.mono}`; c.fillText('СТЫКОВКА · DOCKING CAM', r.x + 12, r.y + 20);
+  c.fillStyle = th.fg; c.font = `13px ${FONT.mono}`; c.fillText('对接', r.x + 12, r.y + 20);
   c.restore();
 }
 
@@ -543,9 +584,10 @@ function drawScope(c, g) {
   c.fillStyle = '#7dffb0'; c.font = `12px ${FONT.mono}`;
   c.fillText('CH1  ω err  20°/s/div', r.x + 8, r.y + 16);
   c.fillStyle = '#ff6a5a'; c.fillText('ωx', r.x + 228, r.y + 16); c.fillStyle = '#7dffb0'; c.fillText('ωy', r.x + 258, r.y + 16); c.fillStyle = '#6ab0ff'; c.fillText('ωz', r.x + 288, r.y + 16);
-  c.fillStyle = '#e8ffff'; c.fillText('CH2  τ_ext  blast torque', r.x + 8, r.y + 196);
-  c.fillStyle = '#7dffb0'; c.fillText('АБС. КООРДИНАТЫ · ABS POSITION', r.x + 8, r.y + 312);
-  c.textAlign = 'right'; c.fillText(`|ω| ${g.body.rateDeg.toFixed(1)}°/s${g.sas ? '  ALIGN' : '  STAB'}`, r.x + r.w - 8, r.y + 196); c.textAlign = 'left';
+  c.fillStyle = '#e8ffff';
+  { const li = g.lastImp; c.fillText(li && g.time - li.t < 6 ? `${li.src}  J=${li.J.toFixed(0)} N·s  Δω=${(li.kick * DEG).toFixed(1)}°/s  Δv=${li.dv.toFixed(3)} m/s` : 'CH2  冲量 / impulse', r.x + 8, r.y + 196); }
+  c.fillStyle = '#7dffb0'; 
+  c.textAlign = 'right'; c.fillText(`${g.body.rateDeg.toFixed(1)}°/s`, r.x + r.w - 8, r.y + 212); c.textAlign = 'left';
   c.restore();
 }
 
@@ -633,10 +675,10 @@ function buildNixie(cw, ch) {
 }
 function drawNixies(c, g) {
   const groups = [
-    { label: 'ВЫСОТА км · ALT', s: pad(g.body.alt, 3) },
-    { label: 'УГЛ. СКОР. °/с · RATE', s: pad(Math.min(999, g.body.rateDeg * 10), 3), dot: 1 },
-    { label: 'ТОПЛИВО % · PROP', s: pad(g.prop, 3) },
-    { label: 'ГОД · YEAR', s: g.year.padStart(4, '0') },
+    { label: '高度 km', s: pad(g.body.alt, 3) },
+    { label: '自旋 °/s', s: pad(Math.min(999, g.body.rateDeg * 10), 3), dot: 1 },
+    { label: '燃料 %', s: pad(g.prop, 3) },
+    { label: '年份', s: g.year.padStart(4, '0') },
   ];
   let x = 614, idx = 0; const y = 862, cw = 48, ch = 96;
   if (!NX) NX = buildNixie(cw, ch);
@@ -644,7 +686,7 @@ function drawNixies(c, g) {
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   for (const gr of groups) {
     const gw = gr.s.length * cw;
-    c.fillStyle = '#9fc9c2'; c.font = `600 13px ${FONT.gost}`; c.fillText(gr.label, x + gw / 2, y - 16);
+    c.fillStyle = '#ffc878'; c.font = `700 16px ${FONT.gost}`; c.fillText(gr.label, x + gw / 2, y - 14);
     c.fillStyle = '#060303'; c.strokeStyle = '#2c3f3b'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(x - 5, y - 5, gw + 10, ch + 10, 5); c.fill(); c.stroke();
     for (let k = 0; k < gr.s.length; k++, idx++) {
       const tx = x + k * cw, p = g.nixie[idx], ox = tx - NX.M, oy = y - NX.M;
@@ -678,8 +720,7 @@ function drawPanel(c, g) {
     c.fillStyle = '#9fc9c2'; c.fillText(label, 1610, y - 6);
     for (let i = 0; i < 14; i++) { c.fillStyle = i < Math.round(v * 14) ? colOn : '#0f1a19'; c.fillRect(1610 + i * 20, y, 16, 14); }
   };
-  seg(814, 'КОРПУС · HULL', g.hull / 100, g.hull < 35 ? '#ff5533' : '#aaffcc');
-  seg(856, 'КОНДЕНСАТОР ЛУЧА · BEAM CAP', g.charge, '#ffd27a');
+  seg(814, '船体', g.hull / 100, g.hull < 35 ? '#ff5533' : '#aaffcc');
   const lamps = [
     [g.sas ? 'ОСЬ · ALIGN' : 'СТАБ · STAB', g.mode === 'play', g.sas ? '#ffffff' : '#aaffcc'],
     ['РСУ · RCS', g.rcs.some((v) => v !== 0), '#ffd27a'],
@@ -694,10 +735,10 @@ function drawPanel(c, g) {
     c.fillStyle = on ? '#000' : '#48706a'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(label, x + 62, y + 24);
   });
   c.textAlign = 'left'; c.fillStyle = '#7fa8a1'; c.font = `600 13px ${FONT.gost}`;
-  c.fillText('W/S ТАНГАЖ·PITCH   A/D РЫСКАНИЕ·YAW   Q/E КРЕН·ROLL   SHIFT ОСЬ·ALIGN   ↑/↓ ТЯГА·THR', x0, 964);
-  c.fillText('ЛКМ·LMB ПЕРЕХВАТЧИК·INTERCEPT   ПКМ·RMB-DRAG СИНУС-ЛУЧ·SINE BEAM', x0, 986);
-  c.fillText('ПРОБЕЛ·SPACE + W/A/S/D СДВИГ·DODGE   1/2/3 ФАЗА   ESC SKIP   R RESTART   N/B DEBUG', x0, 1008);
-  c.fillStyle = '#48706a'; c.fillText(g.trackName ? '♪ ' + g.trackName : '♪ drop .mp3 / .ogg — перетащите файл для замены трека', x0, 1036);
+  c.fillText('WASD 转向   QE 滚转   SHIFT 回正   Z X 航速   左键 开火   右键 调波形   123 相位', x0, 964);
+  
+  
+  if (g.trackName) { c.fillStyle = '#48706a'; c.fillText('♪ ' + g.trackName, x0, 986); }
 }
 
 export function drawCockpit(c, g) {
