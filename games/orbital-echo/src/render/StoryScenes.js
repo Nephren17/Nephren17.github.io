@@ -74,7 +74,7 @@ export function drawTitle(c, t) {
     T(c, '点击 或 ENTER — 通电 · ПУСК', W - 410, 824, 40, K, 'center', FONT.gost, '700');
   }
   T(c, '你是这艘船上的导航智能体 · YOU ARE THE NAVIGATION AGENT', W - 60, 890, 24, AM, 'right', FONT.gost, '600');
-  T(c, 'W/A/S/D 转向 · Q/E 滚转 · Z/X 航速 · 左键 激光 · 右键 调波形 · 1/2/3 相位', W - 60, 928, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
+  T(c, 'W/A/S/D 转向 · Q/E 滚转 · SHIFT/CTRL 油门 · 左键 激光 · 右键 调波形 · 1/2/3 相位', W - 60, 928, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
   stripes(c, 0, H - 96, W, 40, -t * 60, RD);
   c.textAlign = 'left';
   c.restore();

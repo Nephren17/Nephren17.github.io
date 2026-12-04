@@ -33,7 +33,7 @@ const g = {
   crt: { gun: [1, 1, 1], sat: 1, tint: [1, 1, 1], power: [0, 0] },
   lv: { bass: 0, hit: 0 },
   hist: { n: HN, i: 0, wx: new Float32Array(HN), wy: new Float32Array(HN), wz: new Float32Array(HN), tau: new Float32Array(HN) },
-  paused: false, sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
+  thr: 0.5, paused: false, sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
   body: new RigidBody6DOF(),
   audio: new PostPunkSynth(),
 };
@@ -89,7 +89,7 @@ g.finish = () => {
   overlay.innerHTML = '<h1>КОНЕЦ</h1><h2>轨道回声：2191</h2><div class="keys">两台机器终于睡着了。地球依旧寂静。<br><b>R</b> — 重新通电 · REBOOT</div>';
   overlay.style.color = '#ffc878'; overlay.classList.remove('hidden');
 };
-g.resetShip = () => { g.body.reset(); g.gear = 1; g.spd = 1; g.sv = [0, 0]; g.off = [0, 0, 0]; g.strafe = [0, 0]; g.hull = 100; g.prop = 100; g.charge = 1; g.shake = 0; g.flash = 0; g.dead = null; g.drag = null; g.alertT = 0; g.vesperT = 0; };
+g.resetShip = () => { g.body.reset(); g.thr = 0.5; g.spd = 1; g.sv = [0, 0]; g.off = [0, 0, 0]; g.strafe = [0, 0]; g.hull = 100; g.prop = 100; g.charge = 1; g.shake = 0; g.flash = 0; g.dead = null; g.drag = null; g.alertT = 0; g.vesperT = 0; };
 g.resupply = () => { g.hull = 100; g.prop = 100; g.charge = 1; g.dead = null; g.drag = null; };
 g.rollErr = () => { const v = g.world.vesper; let e = g.body.rollAngle() - (v ? v.roll : 0); while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; return e; };
 g.beamParams = () => {
@@ -99,21 +99,16 @@ g.beamParams = () => {
 g.zState = () => g.zarya.force || (g.alertT > 0 ? 'ALERT' : g.zarya.base);
 
 // ---------- simulation ----------
-const GEAR = [0.6, 1, 1.5, 2.2], CLIMB = [-1.2, 0, 1.5, 3], BURN = [0, 0, 0.3, 0.8];
-const GEAR_NAME = ['慢速 —— 高度在下掉', '巡航', '全速 —— 爬升，耗燃料', '加力 —— 快速爬升，大量耗燃料'];
+// Throttle, flight-sim style: hold SHIFT to open it, CTRL to close it; it stays where you leave it.
+// 50% holds the orbit, below that we sink, above it we climb and burn propellant, and the last
+// notch past 100% is the afterburner.
+const THR_MAX = 1.1;
+const thrSpd = (t) => (t <= 1 ? 0.5 + t : 1.5 + (t - 1) * 7);        // 0% -> 0.5   50% -> 1.0   100% -> 1.5   110% -> 2.2
 const FLY = 22;                                           // lateral speed per unit of nose-off-axis (u/s)
 const STRAFE_V = 12, CORRIDOR = g.CORRIDOR;                     // translation speed (u/s) and patrol-corridor radius
 const CMD_RATE = [0.34, 0.34, 0.5];                     // commanded body rates at full stick, rad/s
 const TQ_STICK = [2600, 3200, 1900], TQ_AUTO = [800, 1000, 600];   // N·m: pilot authority vs. idle stabiliser
-function setGear(d) {
-  if (!canAct()) return;
-  const n = Math.max(0, Math.min(3, g.gear + d));
-  if (n === g.gear) return;
-  if (n > 1 && g.prop <= 0) return g.setBanner('没有燃料，无法加速');
-  if (n > g.gear) g.shake = Math.min(1, g.shake + 0.1 + n * 0.04);
-  g.audio.sweep(0.6, n > g.gear ? 70 : 150, n > g.gear ? 150 + n * 40 : 60, 0.09);
-  g.gear = n; g.setBanner('推力：' + GEAR_NAME[n]);
-}
+function nudgeThr(d) { if (canAct()) g.thr = Math.max(0, Math.min(THR_MAX, Math.round((g.thr + d) * 20) / 20)); }
 
 function sim(dt) {
   const k = g.keys, b = g.body;
@@ -131,8 +126,7 @@ function sim(dt) {
   if (fl > dead) { const kf = (fl - dead) / fl * FLY * g.spd; vel[0] += fw[0] * kf; vel[1] += fw[1] * kf; }
   const wreck = g.world.box && !g.world.box.done && g.world.box.p[2] < 16 ? g.world.box : null;
   if (wreck) { vel[0] += wreck.p[0] * 0.3; vel[1] += wreck.p[1] * 0.3; }      // proximity operations: null our lateral offset from the wreck
-  else if (g.sas) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.3;          // SHIFT also flies us back onto the track
-  else if (!ain && fl <= dead) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.05;          // station-keeping drifts us back onto the track
+  else if (!ain) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.09;          // station-keeping eases us back toward the track
   // Physical drift: impulses from blasts and launches (b.vel, m/s) plus orbital relative motion.
   // Clohessy–Wiltshire equations about the reference orbit (x cross-track, y radial, z along-track):
   //   ẍ = −n²x      ÿ = 3n²y + 2nż      z̈ = −2nẏ
@@ -153,7 +147,7 @@ function sim(dt) {
     if (d.y > 30) d.y -= 60; else if (d.y < -30) d.y += 60;
   }
   g.strafe = [sx, sy];
-  g.sas = !!(k.ShiftLeft || k.ShiftRight);
+  g.sas = false;   // (the old auto-recentre is gone: SHIFT and CTRL are the throttle now)
   // Fly-by-wire: the stick commands a body rate; with the stick centred the stabiliser nulls the spin.
   const tgt = [tx * CMD_RATE[0], ty * CMD_RATE[1], tz * CMD_RATE[2]];
   if (g.sas) {                                          // SHIFT: swing the nose back onto the threat axis
@@ -174,10 +168,13 @@ function sim(dt) {
   g.rcs = [sy, sx, jet ? 1 : 0];
   g.audio.rcs(Math.min(1, use));
   // throttle: forward speed along the patrol track
-  if (g.prop <= 0 && g.gear > 1) g.gear = 1;
-  g.spd += (GEAR[g.gear] - g.spd) * Math.min(1, dt * 0.9);
-  g.prop = Math.max(0, g.prop - (use * 0.5 + BURN[g.gear]) * dt);
-  b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, CLIMB[g.gear]);
+  const up = !!(k.ShiftLeft || k.ShiftRight), dn = !!(k.ControlLeft || k.ControlRight);
+  if (up !== dn) g.thr = Math.max(0, Math.min(THR_MAX, g.thr + (up ? 0.45 : -0.45) * dt));
+  else if (Math.abs(g.thr - 0.5) < 0.025) g.thr = 0.5;             // a soft detent at cruise
+  if (g.prop <= 0 && g.thr > 0.5) g.thr = 0.5;
+  g.spd += (thrSpd(g.thr) - g.spd) * Math.min(1, dt * 0.9);
+  g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * dt);
+  b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
   g.charge = Math.min(1, g.charge + dt / 1.3);          // the laser capacitor takes 1.3 s to refill
   g.world.update(dt);
   // history for the oscilloscope
@@ -235,10 +232,15 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
+  if (e.ctrlKey || e.code.startsWith('Control')) e.preventDefault();          // CTRL is a game key here: no browser shortcuts (where the browser lets us)
+  if (e.code === 'KeyX' || e.code === 'ArrowUp') nudgeThr(0.1);                 // also: X / up-arrow and Z / down-arrow step the throttle by 10%
+  if (e.code === 'KeyZ' || e.code === 'ArrowDown') nudgeThr(-0.1);
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 let wheelT = 0;
-addEventListener('wheel', (e) => { if (performance.now() - wheelT < 180) return; wheelT = performance.now(); setGear(e.deltaY < 0 ? 1 : -1); }, { passive: true });
+addEventListener('wheel', (e) => { if (performance.now() - wheelT < 180) return; wheelT = performance.now(); nudgeThr(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: true });
+// CTRL+W closes a browser tab and a page cannot stop that; at least ask before the game is thrown away.
+addEventListener('beforeunload', (e) => { if (g.mode === 'play' || g.mode === 'boot' || g.mode === 'dead') { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('keyup', (e) => { g.keys[e.code] = false; });
 addEventListener('blur', () => { g.keys = {}; });
 addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); });

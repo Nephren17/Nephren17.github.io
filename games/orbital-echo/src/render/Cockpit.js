@@ -303,7 +303,7 @@ function drawMain(c, g) {
     c.save(); c.translate(px, py); c.rotate(an); c.fillStyle = th.hot; c.globalAlpha = 0.6 + 0.4 * Math.sin(g.time * 10);
     c.beginPath(); c.moveTo(34, 0); c.lineTo(-12, -22); c.lineTo(-2, 0); c.lineTo(-12, 22); c.closePath(); c.fill(); c.restore();
     c.fillStyle = th.hot; c.textAlign = 'center'; c.font = `700 22px ${FONT.gost}`;
-    c.fillText('SHIFT 回正', cx, r.y + r.h - 236); c.textAlign = 'left';
+    c.fillText('机头偏离航线', cx, r.y + r.h - 236); c.textAlign = 'left';
   }
   // top-left: stage + attitude numerics
   c.fillStyle = th.fg; c.font = `600 17px ${FONT.gost}`;
@@ -311,14 +311,16 @@ function drawMain(c, g) {
   c.font = `14px ${FONT.mono}`; c.fillStyle = th.dim;
   const w = g.body.w;
   // throttle ladder
-  c.font = `600 13px ${FONT.gost}`; c.fillStyle = th.fg; c.fillText('航速  Z X', r.x + 26, r.y + 112);
-  for (let i = 0; i < 4; i++) {
-    const y = r.y + 122 + (3 - i) * 20, on = i <= g.gear;
-    c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(r.x + 26, y, 40 + i * 9, 14);
-    if (on) { c.fillStyle = i === 0 && g.gear === 0 ? th.hot : i >= 2 ? '#ffffff' : th.fg; c.fillRect(r.x + 28, y + 2, 36 + i * 9, 10); }
+  c.font = `600 13px ${FONT.gost}`; c.fillStyle = th.fg; c.fillText('油门', r.x + 26, r.y + 112);
+  { // throttle: a bar with a tick at cruise (50%) and one at 100%; above that is the afterburner
+    const bx = r.x + 26, by = r.y + 122, bh = 100, t = g.thr, wep = t > 1.001, fh = bh * Math.min(1, t / 1.1);
+    c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(bx, by, 22, bh);
+    c.fillStyle = wep ? '#ffffff' : t < 0.47 ? th.hot : th.fg; c.fillRect(bx + 2, by + bh - fh, 18, fh);
+    const y50 = by + bh - bh * 0.5 / 1.1, y100 = by + bh - bh / 1.1;
+    c.strokeStyle = th.fg; c.lineWidth = 2; c.beginPath(); c.moveTo(bx - 6, y50); c.lineTo(bx + 28, y50); c.moveTo(bx + 22, y100); c.lineTo(bx + 30, y100); c.stroke();
+    c.font = `700 24px ${FONT.mono}`; c.fillStyle = wep ? '#ffffff' : th.fg; c.fillText(`${Math.round(t * 100)}%`, bx + 38, by + 26);
+    c.font = `600 15px ${FONT.gost}`; c.fillStyle = t < 0.47 ? th.hot : th.dim; c.fillText(wep ? '加力' : t < 0.47 ? '高度↓' : t > 0.53 ? '高度↑' : '巡航', bx + 38, by + 50);
   }
-  c.font = `14px ${FONT.mono}`; c.fillStyle = g.gear === 0 ? th.hot : th.fg;
-  c.fillStyle = th.dim; c.fillText(['高度↓', '', '高度↑', '高度↑↑'][g.gear], r.x + 26, r.y + 220);
   // top-right: phase
   c.font = `600 15px ${FONT.gost}`; c.textAlign = 'right'; c.fillStyle = th.fg; 
   for (let i = 0; i < 3; i++) {
@@ -346,7 +348,7 @@ function drawMain(c, g) {
       const ax2 = cx + g.strafe[0] * 150, ay2 = cy - g.strafe[1] * 110, an2 = Math.atan2(-g.strafe[1], g.strafe[0]);
       c.save(); c.translate(ax2, ay2); c.rotate(an2); c.beginPath(); c.moveTo(26, 0); c.lineTo(-8, -15); c.lineTo(-8, 15); c.closePath(); c.fill(); c.restore(); c.globalAlpha = 1;
     }
-    if (g.body.alt < 320 && !blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ 高度过低  按 X', cx, r.y + 168); }
+    if (g.body.alt < 320 && !blink) { c.fillStyle = th.hot; c.font = `700 30px ${FONT.gost}`; c.fillText('⚠ 高度过低  按住 SHIFT', cx, r.y + 168); }
   }
   if (g.banner && g.banner.t > 0) {
     c.globalAlpha = clamp(g.banner.t, 0, 1); c.fillStyle = th.fg; c.font = `700 24px ${FONT.gost}`;
@@ -722,7 +724,7 @@ function drawPanel(c, g) {
   };
   seg(814, '船体', g.hull / 100, g.hull < 35 ? '#ff5533' : '#aaffcc');
   const lamps = [
-    [g.sas ? 'ОСЬ · ALIGN' : 'СТАБ · STAB', g.mode === 'play', g.sas ? '#ffffff' : '#aaffcc'],
+    ['СТАБ · STAB', g.mode === 'play', '#aaffcc'],
     ['РСУ · RCS', g.rcs.some((v) => v !== 0), '#ffd27a'],
     ['ТРЕВОГА · ALARM', (g.body.rateDeg > 110 || g.body.alt < 320 || g.hull < 30) && blink && g.mode === 'play', '#ff5533'],
     [g.theme === 'cold' ? 'TAPE LOOP' : 'ЦУП · 200 OK', g.theme === 'cold' ? blink : true, g.theme === 'cold' ? '#8a9a98' : '#aaffcc'],
@@ -735,7 +737,7 @@ function drawPanel(c, g) {
     c.fillStyle = on ? '#000' : '#48706a'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(label, x + 62, y + 24);
   });
   c.textAlign = 'left'; c.fillStyle = '#7fa8a1'; c.font = `600 13px ${FONT.gost}`;
-  c.fillText('WASD 转向   QE 滚转   SHIFT 回正   Z X 航速   左键 开火   右键 调波形   123 相位   P 暂停', x0, 964);
+  c.fillText('WASD 转向   QE 滚转   SHIFT / CTRL 油门   左键 开火   右键 调波形   123 相位   P 暂停', x0, 964);
   
   
   if (g.trackName) { c.fillStyle = '#48706a'; c.fillText('♪ ' + g.trackName, x0, 986); }

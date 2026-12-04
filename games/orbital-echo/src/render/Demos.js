@@ -70,16 +70,16 @@ const DEMOS = {
     c.fillStyle = CR; c.font = `600 17px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('频率', w * 0.115, h * 0.96); c.save(); c.translate(w * 0.05, h * 0.5); c.rotate(-Math.PI / 2); c.fillText('振幅', 0, 0); c.restore();
     if (done) { c.fillStyle = '#ffffff'; c.font = `700 24px ${FONT.gost}`; c.fillText('重合 · 锁定', x0 + ww / 2, mid - 86); }
   } },
-  thrust: { title: '航速', rule: 'Z 减速，X 加速。慢了掉高度，快了烧燃料。', draw(c, w, h, t) {
+  thrust: { title: '油门', rule: '按住 SHIFT 加油门，CTRL 收油门。50% 保持高度。', draw(c, w, h, t) {
     const g2 = Math.floor(t / 1.4) % 4, names = ['慢速', '巡航', '全速', '加力'], dy = [18, 0, -14, -28][g2];
     for (let i = 0; i < 4; i++) { c.strokeStyle = DIM; c.lineWidth = 2; c.strokeRect(w * 0.14, h * 0.62 - i * 40, 70 + i * 18, 30); if (i <= g2) { c.fillStyle = i === 0 && g2 === 0 ? RD : AM; c.fillRect(w * 0.14 + 3, h * 0.62 - i * 40 + 3, 64 + i * 18, 24); } }
     c.fillStyle = CR; c.font = `700 26px ${FONT.gost}`; c.textAlign = 'left'; c.fillText(names[g2], w * 0.14, h * 0.78);
     c.strokeStyle = DIM; c.beginPath(); c.arc(w * 0.62, h * 2.3, h * 1.75, 0, 7); c.stroke();
     shipTop(c, w * 0.62, h * 0.4 + dy, Math.PI / 2);
     c.fillStyle = g2 === 0 ? RD : AM; c.font = `700 22px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(g2 === 0 ? '高度 ↓' : g2 === 1 ? '高度 —' : '高度 ↑', w * 0.62, h * 0.2);
-    key(c, w * 0.84, h * 0.3, 'Z', g2 === 0); key(c, w * 0.84 + 60, h * 0.3, 'X', g2 > 1);
+    key(c, w * 0.78, h * 0.26, 'SHIFT', g2 > 1, 104); key(c, w * 0.78, h * 0.26 + 60, 'CTRL', g2 === 0, 104);
   } },
-  salvage: { title: '靠近并抓取', rule: '按 X 靠过去，到跟前会自动停住。然后别转。', draw(c, w, h, t) {
+  salvage: { title: '靠近并抓取', rule: '加油门靠过去，到跟前会自动停住。然后别转。', draw(c, w, h, t) {
     const u = (t % 5) / 5, k = eo(u / 0.5), dist = 300 + (14 - 300) * k, wx = w * 0.3 + (1 - k) * w * 0.58 + 60, wy = h * 0.42;
     shipTop(c, w * 0.3, wy, Math.PI / 2);
     c.save(); c.translate(wx, wy); c.rotate(t * 0.6); c.strokeStyle = CR; c.fillStyle = '#2a2f33'; c.lineWidth = 2;
@@ -87,14 +87,14 @@ const DEMOS = {
     c.fillStyle = u > 0.5 ? '#ffffff' : AM; c.font = `700 24px ${FONT.mono}`; c.textAlign = 'center'; c.fillText(`${dist.toFixed(0)} m`, (w * 0.3 + wx) / 2, wy - 40);
     c.strokeStyle = DIM; c.setLineDash([5, 6]); c.beginPath(); c.moveTo(w * 0.3 + 30, wy); c.lineTo(wx - 26, wy); c.stroke(); c.setLineDash([]);
     if (u > 0.55) { const a = eo((u - 0.55) / 0.3); c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.beginPath(); c.moveTo(w * 0.3 + 10, wy + 12); c.lineTo(w * 0.3 + 10 + (wx - w * 0.3 - 30) * a * 0.5, wy + 12 + 40 * Math.sin(a * Math.PI)); c.lineTo(w * 0.3 + 10 + (wx - w * 0.3 - 30) * a, wy + 6); c.stroke(); }
-    key(c, w * 0.06, h * 0.62, 'X', u < 0.42); c.fillStyle = CR; c.font = `600 18px ${FONT.gost}`; c.textAlign = 'left'; c.fillText(u < 0.42 ? '靠近' : u < 0.55 ? '自动停住' : '机械臂抓取', w * 0.06 + 70, h * 0.62 + 32);
+    key(c, w * 0.04, h * 0.62, 'SHIFT', u < 0.42, 96); c.fillStyle = CR; c.font = `600 18px ${FONT.gost}`; c.textAlign = 'left'; c.fillText(u < 0.42 ? '靠近' : u < 0.55 ? '自动停住' : '机械臂抓取', w * 0.04 + 110, h * 0.62 + 32);
   } },
-  dock: { title: '对接', rule: '十字重合、横杠平行。按住 SHIFT 帮你对正。', draw(c, w, h, t) {
+  dock: { title: '对接', rule: 'W/A/S/D 让十字重合，Q/E 让横杠平行。', draw(c, w, h, t) {
     const u = (t % 4.5) / 4.5, k = eo(u * 1.5), ox = (1 - k) * 90, oy = (1 - k) * -40, roll = (1 - k) * 0.9, cx = w * 0.56, cy = h * 0.45;
     c.strokeStyle = DIM; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - 150, cy); c.lineTo(cx + 150, cy); c.moveTo(cx, cy - 100); c.lineTo(cx, cy + 100); c.stroke(); c.beginPath(); c.arc(cx, cy, 34, 0, 7); c.stroke();
     c.save(); c.translate(cx + ox, cy + oy); c.rotate(roll); c.strokeStyle = k > 0.97 ? '#ffffff' : '#c9b3ff'; c.lineWidth = 3;
     c.beginPath(); c.arc(0, 0, 40 + k * 26, 0, 7); c.moveTo(-90, 0); c.lineTo(90, 0); c.moveTo(0, -70); c.lineTo(0, 50); c.moveTo(-14, -70); c.lineTo(14, -70); c.stroke(); c.restore();
-    key(c, w * 0.06, h * 0.3, 'Q', u > 0.2 && u < 0.5); key(c, w * 0.06 + 60, h * 0.3, 'E', false); key(c, w * 0.06, h * 0.3 + 60, 'SHIFT', u > 0.1 && u < 0.7, 114);
+    key(c, w * 0.06, h * 0.3, 'Q', u > 0.2 && u < 0.5); key(c, w * 0.06 + 60, h * 0.3, 'E', false);
     if (k > 0.97) { c.fillStyle = '#ffffff'; c.font = `700 24px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('对正 · 自动靠近', cx, cy + 130); }
   } },
   goal: { title: '这一班怎么算赢', rule: '', draw(c, w, h, t) {

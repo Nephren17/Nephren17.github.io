@@ -47,7 +47,7 @@ const STAGES = {
       [M, 'ЦУП → station: 200 OK. Rogue recon satellites on intercept vector. Weapons free.', '地面指挥中心：200 OK。失控侦察卫星进入拦截航向，准许开火。', { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' } }],
       [Z, 'Work. Put the reticle near one and click. The laser needs a moment to recharge after every pulse, so make them count.', '来活了。把准星放到目标附近再点击。激光每发之后都要充一会儿能，别乱打。', { st: 'AWAKENED', demo: 'fire' }],
       [Z, 'The ones I miss are yours. We fly where the nose points: turn away, and turn early.', '我漏掉的归你。机头指哪船就往哪飞：转开，而且要早转。', { demo: 'steer' }],
-      [L, 'A blast close by shoves us around. Hold SHIFT and I bring us back onto the track.', '近处的爆炸会把我们推歪。按住 SHIFT，我把船带回航线。', { demo: 'shift' }],
+      [L, 'A blast close by shoves us around. My wheels will stop the spin; pointing us back down the track is your job.', '近处的爆炸会把我们推歪。转动我用动量轮帮你停住，机头要你自己掰回航线。'],
       [L, 'And this is what counts as a good shift.', '还有，这样才算值好了一班。', { demo: 'goal' }]);
     g.setStage('СТУПЕНЬ I — ДЕЖУРСТВО', 'STAGE 1 · WATCH ROTATION · 值班');
     yield wait(3.4);
@@ -59,12 +59,12 @@ const STAGES = {
     yield wait(4);
     g.world.spawnFlak([6, 4, 60]); yield wait(1.2); g.world.spawnFlak([-8, -2, 60]);
     yield wait(5);
-    g.say(L, 'We have drifted. Hold SHIFT to come back, then the next wave.', '我们飘偏了。按住 SHIFT 回来，下一波要到了。');
+    g.say(L, 'We have drifted. Point us back down the track — the next wave is coming.', '我们飘偏了。把机头掰回航线，下一波要到了。');
     g.setGoal('击毁第二波');
     yield* burst(g, 8, 1.15, { speed: 11 });
     yield clear();
     yield vn('СТУПЕНЬ I — ДЕЖУРСТВО',
-      [Z, 'Wreckage ahead, with a flight recorder still bolted inside. Take us in; I will brake us at the length of the arm. Then hold still and the arm is mine.', '前方有块残骸，里面还固定着一台飞行记录器。按 X 把船靠过去，到跟前我会帮你刹住。然后别转，机械臂我来。', { demo: 'salvage' }]);
+      [Z, 'Wreckage ahead, with a flight recorder still bolted inside. Take us in; I will brake us at the length of the arm. Then hold still and the arm is mine.', '前方有块残骸，里面还固定着一台飞行记录器。加油门把船靠过去，到跟前我会帮你刹住。然后别转，机械臂我来。', { demo: 'salvage' }]);
     g.setGoal('靠近残骸，停稳');
     yield* salvage(g, { every: 5.5, speed: 10 });
     g.say(SYS, 'BLACK BOX №1 RECOVERED // QUEUED FOR UPLINK', '黑匣子一号已回收 // 排队等待上传');
