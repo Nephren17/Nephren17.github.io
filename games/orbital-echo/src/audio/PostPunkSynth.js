@@ -23,6 +23,9 @@ export class PostPunkSynth {
   constructor() {
     this.ctx = null;
     this.mood = 'silent';
+    this.vol = { master: 0.85, music: 0.85, sfx: 0.9 };   // user volumes, 0..1
+    this.pick = 'auto';        // music choice: 'auto' follows the story, or 'war' | 'truth' | 'peace' | 'off' | 'file'
+    this._volDirty = true;
     this.custom = null;
     this.bpm = 148;
     this.levels = { bass: 0, hit: 0, avg: 0, newHit: false };
@@ -104,6 +107,18 @@ export class PostPunkSynth {
   }
 
   setMood(m) { this.mood = m; }
+  // the mood actually sounding: the player's pick overrides the story's
+  eff() { return this.pick === 'auto' ? this.mood : (this.pick === 'off' || this.pick === 'file') ? 'silent' : this.pick; }
+  setVol(kind, v) { this.vol[kind] = Math.max(0, Math.min(1, v)); this._volDirty = true; }
+  // choose what plays; anything but 'file' stops a loaded track
+  setPick(p) {
+    this.pick = p;
+    if (p !== 'file' && this.custom) { try { this.custom.stop(); } catch (e) { /* already stopped */ } this.custom = null; }
+  }
+  applyVol() {
+    if (!this.ctx || !this._volDirty) return;
+    this.master.gain.value = this.vol.master; this.music.gain.value = this.vol.music; this.sfx.gain.value = this.vol.sfx; this._volDirty = false;
+  }
 
   // ---------- sequencer ----------
   _sched() {
@@ -111,14 +126,14 @@ export class PostPunkSynth {
     if (C.state !== 'running') return;
     if (this._next < C.currentTime - 0.3) this._next = C.currentTime + 0.05;
     while (this._next < C.currentTime + 0.16) {
-      if (!this.custom && this.mood !== 'silent') this._playStep(this._step, this._next);
+      if (!this.custom && this.eff() !== 'silent') this._playStep(this._step, this._next);
       this._next += this.stepDur;
       this._step = (this._step + 1) % 128;
     }
   }
 
   _playStep(s, t) {
-    const bar = Math.floor(s / 16) % 8, st = s % 16, sd = this.stepDur, mood = this.mood;
+    const bar = Math.floor(s / 16) % 8, st = s % 16, sd = this.stepDur, mood = this.eff();
     const ch = (mood === 'peace' ? CHORDS.peace : CHORDS.war)[bar % 4];
     if (mood === 'war') {
       if (st === 0 || st === 8 || (st === 10 && bar % 2 === 1)) this._kick(t);
@@ -226,7 +241,7 @@ export class PostPunkSynth {
     if (this.custom) this.custom.stop();
     const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true;
     const g = this.ctx.createGain(); g.gain.value = 0.9; s.connect(g); g.connect(this.music);
-    s.start(); this.custom = s;
+    s.start(); this.custom = s; this.pick = 'file';
     return file.name;
   }
 

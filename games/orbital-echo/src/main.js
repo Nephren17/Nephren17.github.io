@@ -221,6 +221,11 @@ const canAct = () => g.mode === 'play' && !g.director.active;
 
 addEventListener('keydown', (e) => {
   if (g.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return start();
+  if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume (the menu holds the sound settings)
+    g.paused = !g.paused; g.keys = {}; g.audio.rcs(0); if (!g.paused) saveSound();
+    return;
+  }
+  if (g.paused) { menuKey(e.code); e.preventDefault(); return; }
   g.keys[e.code] = true;
   if (e.code === 'Digit1') g.phase = 0; else if (e.code === 'Digit2') g.phase = 1; else if (e.code === 'Digit3') g.phase = 2;
   if (e.code.startsWith('Digit') && canAct()) g.audio.relay(false);
@@ -230,13 +235,6 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
-  if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume
-    g.paused = !g.paused; g.keys = {};
-    const ac = g.audio.ctx; if (ac) { if (g.paused) ac.suspend(); else ac.resume(); }
-  }
-  if (g.paused) return;
-  if ((e.code === 'KeyX' || e.code === 'ArrowUp') && !e.repeat) setGear(1);      // X: faster
-  if ((e.code === 'KeyZ' || e.code === 'ArrowDown') && !e.repeat) setGear(-1);   // Z: slower
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 let wheelT = 0;
@@ -247,7 +245,7 @@ addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => {
   [g.mx, g.my] = toScene(e);
-  if (g.paused) return;
+  if (g.paused) { menuClick(); return; }
   if (g.mode === 'title') return start();
   if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(); return; }
   if (!canAct() || !inMain()) return;
@@ -263,7 +261,7 @@ addEventListener('drop', async (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
   if (!f) return;
-  try { g.trackName = await g.audio.loadFile(f); g.setBanner('♪ ' + g.trackName); }
+  try { g.trackName = await g.audio.loadFile(f); g.setBanner('♪ ' + g.trackName); saveSound(); }
   catch (err) { console.warn(err); g.setBanner('AUDIO DECODE FAILED · не удалось прочитать файл'); }
 });
 
@@ -278,11 +276,89 @@ addEventListener('resize', resize); resize();
 const rgbCache = {};
 const hexRgb = (h) => rgbCache[h] || (rgbCache[h] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
 
+// ---------- pause menu: sound settings ----------
+// Rows: three volumes and the music choice. ↑/↓ pick a row, ←/→ change it, Enter on the last row
+// opens a file dialog for your own track. The music keeps playing while paused so you can hear it.
+const TRACKS = [['auto', '跟随剧情'], ['war', '战斗'], ['truth', '真相'], ['peace', '安眠'], ['off', '关闭音乐'], ['file', '自己的文件']];
+const MENU = [['master', '总音量'], ['music', '音乐音量'], ['sfx', '音效音量'], ['track', '音乐'], ['load', '载入自己的音乐文件…']];
+const menu = { row: 0, rects: [] };
+const picker = document.createElement('input');
+picker.type = 'file'; picker.accept = 'audio/*,.mp3,.ogg,.wav,.m4a,.flac';
+picker.onchange = async () => {
+  const f = picker.files && picker.files[0]; if (!f) return;
+  try { g.trackName = await g.audio.loadFile(f); saveSound(); } catch (err) { console.warn(err); g.trackName = ''; g.audio.setPick('auto'); }
+};
+function saveSound() { try { localStorage.setItem('orbital-echo-sound', JSON.stringify({ vol: g.audio.vol, pick: g.audio.pick === 'file' ? 'auto' : g.audio.pick })); } catch (e) { /* storage unavailable */ } }
+try {
+  const sv = JSON.parse(localStorage.getItem('orbital-echo-sound') || 'null');
+  if (sv) { for (const k of ['master', 'music', 'sfx']) if (typeof sv.vol?.[k] === 'number') g.audio.setVol(k, sv.vol[k]); if (TRACKS.some((t) => t[0] === sv.pick)) g.audio.pick = sv.pick; }
+} catch (e) { /* no saved settings */ }
+function menuAdjust(row, d) {
+  const key = MENU[row][0];
+  if (key === 'track') {
+    let i = TRACKS.findIndex((t) => t[0] === g.audio.pick);
+    do { i = (i + d + TRACKS.length) % TRACKS.length; } while (TRACKS[i][0] === 'file' && !g.audio.custom);   // "own file" only once one is loaded
+    g.audio.setPick(TRACKS[i][0]); if (TRACKS[i][0] !== 'file') g.trackName = '';
+  } else if (key === 'load') { if (picker.click) picker.click(); }
+  else g.audio.setVol(key, Math.round((g.audio.vol[key] + d * 0.05) * 20) / 20);
+  g.audio.tick();
+}
+function menuKey(code) {
+  if (code === 'ArrowUp' || code === 'KeyW') menu.row = (menu.row + MENU.length - 1) % MENU.length;
+  else if (code === 'ArrowDown' || code === 'KeyS') menu.row = (menu.row + 1) % MENU.length;
+  else if (code === 'ArrowLeft' || code === 'KeyA') menuAdjust(menu.row, -1);
+  else if (code === 'ArrowRight' || code === 'KeyD') menuAdjust(menu.row, 1);
+  else if (code === 'Enter' || code === 'Space') menuAdjust(menu.row, MENU[menu.row][0] === 'load' ? 1 : 1);
+}
+function menuClick() {
+  for (const r of menu.rects) if (g.mx >= r.x && g.mx <= r.x + r.w && g.my >= r.y && g.my <= r.y + r.h) { menu.row = r.row; if (r.d) menuAdjust(r.row, r.d); return; }
+}
+function drawPause(c) {
+  const pw = 980, ph = 600, px = (W - pw) / 2, py = (H - ph) / 2, CRM = '#e9dcc0', K = '#0b0706', RDC = '#d8321c';
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.textBaseline = 'alphabetic';
+  c.fillStyle = 'rgba(6,3,2,0.78)'; c.fillRect(0, 0, W, H);
+  c.fillStyle = K; c.fillRect(px, py, pw, ph); c.strokeStyle = CRM; c.lineWidth = 3; c.strokeRect(px, py, pw, ph);
+  c.fillStyle = CRM; c.fillRect(px, py, pw, 110);
+  c.fillStyle = K; c.textAlign = 'left'; c.font = '92px ' + FONT.imp; c.fillText('ПАУЗА', px + 34, py + 88);
+  c.font = '700 52px ' + FONT.gost; c.fillText('暂停', px + 330, py + 82);
+  c.textAlign = 'right'; c.font = '600 24px ' + FONT.gost; c.fillText('按 P 继续', px + pw - 34, py + 70);
+  menu.rects = [];
+  MENU.forEach(([key, label], i) => {
+    const y = py + 150 + i * 78, on = i === menu.row;
+    if (on) { c.fillStyle = 'rgba(233,220,192,0.12)'; c.fillRect(px + 20, y - 10, pw - 40, 66); c.fillStyle = RDC; c.fillRect(px + 20, y - 10, 8, 66); }
+    c.fillStyle = on ? '#ffffff' : CRM; c.textAlign = 'left'; c.font = '600 30px ' + FONT.gost; c.fillText(label, px + 50, y + 34);
+    const bx = px + 330, bw = 470;
+    if (key === 'track') {
+      const cur = TRACKS.find((t) => t[0] === g.audio.pick) || TRACKS[0];
+      c.textAlign = 'center'; c.font = '700 30px ' + FONT.gost; c.fillText(cur[0] === 'file' ? '♪ ' + (g.trackName || '自己的文件').slice(0, 22) : cur[1], bx + bw / 2, y + 34);
+    } else if (key === 'load') {
+      c.textAlign = 'center'; c.font = '500 24px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.6)'; c.fillText('Enter 或点击这里选择 mp3 / ogg / wav；也可以直接把文件拖进窗口', px + pw / 2 + 110, y + 32);
+      menu.rects.push({ row: i, d: 1, x: px + 20, y: y - 10, w: pw - 40, h: 66 });
+      return;
+    } else {
+      const v = g.audio.vol[key];
+      for (let k = 0; k < 20; k++) { c.fillStyle = k < Math.round(v * 20) ? (on ? '#ffffff' : CRM) : 'rgba(233,220,192,0.16)'; c.fillRect(bx + k * (bw / 20), y + 8, bw / 20 - 4, 34); }
+      c.textAlign = 'right'; c.font = '28px ' + FONT.mono; c.fillStyle = on ? '#ffffff' : CRM; c.fillText(Math.round(v * 100) + '%', px + pw - 100, y + 36);
+    }
+    // ◀ ▶ buttons (also the click targets)
+    for (const [d, x] of [[-1, bx - 52], [1, bx + bw + 14]]) {
+      c.fillStyle = on ? '#ffffff' : 'rgba(233,220,192,0.55)'; c.beginPath();
+      c.moveTo(x + (d < 0 ? 26 : 6), y + 8); c.lineTo(x + (d < 0 ? 26 : 6), y + 42); c.lineTo(x + (d < 0 ? 4 : 28), y + 25); c.closePath(); c.fill();
+      menu.rects.push({ row: i, d, x: x - 8, y: y - 10, w: 48, h: 66 });
+    }
+    menu.rects.push({ row: i, d: 0, x: px + 20, y: y - 10, w: 290, h: 66 });
+  });
+  c.textAlign = 'center'; c.font = '500 22px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.55)';
+  c.fillText('↑ ↓ 选择      ← → 调整      也可以用鼠标点两侧的箭头', W / 2, py + ph - 26);
+  c.restore();
+}
+
 // ---------- main loop ----------
 let last = performance.now();
 function frame(now) {
   const dt = g.paused ? 0 : Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;   // paused: time simply stops
   g.time += dt;
+  g.audio.applyVol();
   g.lv = g.audio.update(dt);
   { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
   // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
@@ -306,16 +382,7 @@ function frame(now) {
   drawCockpit(ctx, g);
   g.director.draw(ctx);
   if (g.mode === 'title') drawTitle(ctx, g.time);
-  if (g.paused) {
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(6,3,2,0.72)'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#e9dcc0'; ctx.fillRect(W / 2 - 330, H / 2 - 90, 660, 150);
-    ctx.fillStyle = '#0b0706'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    ctx.font = '120px ' + FONT.imp; ctx.fillText('ПАУЗА', W / 2 - 150, H / 2 + 34);
-    ctx.font = '700 64px ' + FONT.gost; ctx.fillText('暂停', W / 2 + 190, H / 2 + 26);
-    ctx.fillStyle = '#e9dcc0'; ctx.font = '600 28px ' + FONT.gost; ctx.fillText('按 P 继续', W / 2, H / 2 + 112);
-    ctx.restore();
-  }
+  if (g.paused) drawPause(ctx);
 
   if (crt) {
     const hit = g.lv.hit, sh = g.shake, tr = g.tearT > 0 ? 1 : 0;
