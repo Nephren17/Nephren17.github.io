@@ -103,7 +103,7 @@ void main(){
   col *= 1.0 + (1.0 - pw) * 3.0;
   col *= 1.0 - 0.11 * (0.5 + 0.5 * sin(uv.y * 360.0 * 6.28318));       // scanlines
   col *= 1.0 - 0.035 * sin(gl_FragCoord.x * 2.0944);                  // aperture grille
-  col *= 1.0 + 0.045 * sin(uv.y * 7.0 - uTime * 1.9);                 // mains hum bar
+  col *= 1.0 + 0.022 * sin(uv.y * 7.0 - uTime * 1.9);                 // mains hum bar
   col *= 1.0 - 0.42 * pow(r2 * 0.5, 1.6);                             // vignette
   col *= 1.0 + uFlicker;
   // beat glitch: signal dropouts on top of a sharp picture — dead blocks, snow blocks, streak lines

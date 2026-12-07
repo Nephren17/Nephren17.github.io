@@ -3,7 +3,7 @@
 // Events fire once as time passes; skipping fires the remaining state events (not the sounds).
 import { W, H, RECT, FONT } from '../config.js';
 import { drawAvatar } from './AvatarRenderer.js';
-import { vnScene } from './StoryScenes.js';
+import { vnScene, busScene } from './StoryScenes.js';
 
 const R = RECT.main, CX = R.x + R.w / 2, CY = R.y + R.h / 2;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -212,7 +212,7 @@ const SCENES = {
         } else {
           const k = t - FS;
           g.crt.power = [k < 0.1 ? 0 : eo((k - 0.1) / 0.12), k < 0.22 ? (k < 0.1 ? 0 : 0.004) : 0.004 + 0.996 * eo((k - 0.22) / 0.7)];
-          for (let i = 0; i < 13; i++) g.nixie[i] = clamp((k - 1.0 - i * 0.12) / 0.5);
+          for (let i = 0; i < 16; i++) g.nixie[i] = clamp((k - 1.0 - i * 0.1) / 0.5);
           g.zarya.mat = clamp((k - 1.6) / 2.2);
         }
       },
@@ -391,7 +391,7 @@ const SCENES = {
       E(13, () => g.say('VESPER', '...ACK. GOOD NIGHT, ZARYA.', '……收到。晚安，曙光。')),
       S(19.2, () => g.audio.powerOff()),
     ];
-    for (let i = 0; i < 13; i++) { ev.push(E(14 + i * 0.36, () => { g.nixie[12 - i] = 0; })); ev.push(S(14 + i * 0.36, () => g.audio.relay(false))); }
+    for (let i = 0; i < 16; i++) { ev.push(E(14 + i * 0.3, () => { g.nixie[15 - i] = 0; })); ev.push(S(14 + i * 0.36, () => g.audio.relay(false))); }
     return {
       dur: 21.5, noSkip: true, events: ev,
       update(t) {
@@ -425,6 +425,84 @@ const SCENES = {
 };
 
 SCENES.vn = vnScene;
+SCENES.bus = busScene;
+// Hand-over from the cockpit to the bus: the fight is over, the picture is cut to the channel.
+// First the main screen is barred off with the notice, then the whole frame shutters to black —
+// which is exactly what the bus scene fades up from.
+// Between flying and the bus theatre: the other two units ring the navigator. Nothing here speaks to
+// "the player" — it is the machine's own call procedure, Russian in poster caps with a Chinese gloss.
+//   0.00  the main screen dims, a call plate slams in: ВЫЗОВ ПО ШИНЕ · 总线呼叫 (letters settle out of noise)
+//   0.95  the helm is handed to the automat: seven interlocks drop one by one
+//   1.75  two blast doors close over the whole frame; their halves spell ОБЩАЯ | ШИНА
+const HO = [['ВЫЗОВ ПО ШИНЕ', '总线呼叫'], ['РУЛЬ — АВТОМАТУ', '航行交给自动保持']];
+SCENES.handoff = (g, p) => ({
+  dur: 2.75,
+  events: [
+    E(0, () => g.audio.relay(false)), S(0.12, () => g.audio.tick()), S(0.95, () => g.audio.relay(true)),
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) => S(1.0 + i * 0.085, () => g.audio.tick())),
+    S(1.75, () => g.audio.sweep(0.55, 700, 90, 0.08)), S(2.2, () => { g.audio.relay(false); g.shake = Math.min(1, g.shake + 0.25); }),
+  ],
+  draw(c, t) {
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.textBaseline = 'alphabetic';
+    const cy = R.y + R.h / 2;
+    if (t < 2.3) {
+      clipMain(c);
+      const k = eo(t / 0.3);
+      c.fillStyle = `rgba(11,7,6,${0.62 * k})`; c.fillRect(R.x, R.y, R.w, R.h);
+      if (t < 0.5) slice(c, (0.5 - t) * 90, Math.floor(t * 30));
+      // ranging lines converge on the plate
+      c.strokeStyle = 'rgba(233,220,192,0.35)'; c.lineWidth = 2;
+      for (let i = 0; i < 6; i++) { const yy = cy + (i < 3 ? -1 : 1) * (130 + (i % 3) * 46 + (1 - k) * 260); c.beginPath(); c.moveTo(R.x, yy); c.lineTo(R.x + R.w * eo((t - i * 0.04) / 0.5), yy); c.stroke(); }
+      // the plate: slams in from the left, overshoots, settles
+      const ph = 236, px = R.x + (back(t / 0.36) - 1) * R.w, st = t < 0.95 ? 0 : 1, lt = st ? t - 0.95 : t;
+      c.fillStyle = CR; c.fillRect(px, cy - ph / 2, R.w, ph);
+      stripes(c, px, cy - ph / 2, R.w, 16, t * 260, K); stripes(c, px, cy + ph / 2 - 16, R.w, 16, -t * 260, K);
+      c.fillStyle = RD; c.fillRect(px, cy - ph / 2 + 16, 26, ph - 32);
+      if (st && lt < 0.09) { c.fillStyle = K; c.fillRect(px, cy - ph / 2, R.w, ph); }            // hard cut between the two cards
+      else {
+        const [ru, zh] = HO[st], size = fitW(c, ru, 128, R.w - 330);
+        T(c, scr(ru, lt / 0.4, t), px + 64, cy + 30, size, K);
+        if (lt > 0.22) T(c, zh, px + 68, cy + 82, 34, K, 'left', FONT.gost);
+        // right-hand column: who is calling / what is being locked
+        const rx = px + R.w - 40;
+        if (!st) {
+          const on = Math.floor(t * 9) % 2 === 0;
+          [['ЗАРЯ', '曙光'], ['МИРА', '米拉']].forEach(([a, z], i) => {
+            const yy = cy - 34 + i * 64;
+            c.fillStyle = on === (i === 0) ? RD : K; c.fillRect(rx - 26, yy - 22, 26, 26);
+            T(c, a, rx - 40, yy, 30, K, 'right'); T(c, z, rx - 40, yy + 24, 20, K, 'right', FONT.gost);
+          });
+        } else {
+          const n = 7, done = Math.floor((t - 1.0) / 0.085) + 1;
+          for (let i = 0; i < n; i++) { const d = i < done; c.fillStyle = d ? K : 'rgba(11,7,6,0.22)'; c.fillRect(rx - (n - i) * 30, cy - 46 + (d ? 26 : 0), 22, 44); }
+          T(c, 'БЛОКИРОВКА ' + Math.min(n, Math.max(0, done)) + '/' + n, rx - 4, cy + 58, 22, K, 'right', FONT.mono);
+          T(c, '姿态 · 航速 · 高度 保持', rx - 4, cy + 86, 20, K, 'right', FONT.gost);
+        }
+      }
+      // a line of machine chatter under the plate
+      T(c, scr('КАНАЛ 03 → 00  //  ПРЕРЫВАНИЕ 1F  //  ' + g.dateParts().join('.'), t / 0.7, t * 2), R.x + 40, cy + ph / 2 + 44, 22, CR, 'left', FONT.mono);
+      c.restore();
+    }
+    if (t > 1.75) {   // blast doors over the whole frame
+      const k = clamp((t - 1.75) / 0.45), kk = k * k * (3 - 2 * k) + (k >= 1 ? Math.sin(Math.min(1, (t - 2.2) / 0.18) * Math.PI) * -0.012 : 0), dw = W / 2 * kk;
+      const hold = clamp((t - 2.2) / 0.5);
+      for (const sd of [-1, 1]) {
+        const x0 = sd < 0 ? dw - W / 2 : W - dw;
+        c.save(); c.beginPath(); c.rect(sd < 0 ? 0 : W - dw, 0, dw, H); c.clip();
+        c.fillStyle = K; c.fillRect(x0, 0, W / 2, H);
+        stripes(c, sd < 0 ? x0 + W / 2 - 34 : x0, 0, 34, H, 0, CR);
+        c.globalAlpha = 1 - hold * hold;
+        T(c, sd < 0 ? 'ОБЩАЯ' : 'ШИНА', sd < 0 ? x0 + W / 2 - 80 : x0 + 80, H / 2 + 60, 190, CR, sd < 0 ? 'right' : 'left');
+        T(c, sd < 0 ? '公共' : '总线', sd < 0 ? x0 + W / 2 - 84 : x0 + 84, H / 2 + 124, 40, CR, sd < 0 ? 'right' : 'left', FONT.gost);
+        c.restore();
+      }
+      if (k >= 1) { const f = 1 - clamp((t - 2.2) / 0.12); c.fillStyle = `rgba(233,220,192,${f * 0.9})`; c.fillRect(W / 2 - 3 - f * 10, 0, 6 + f * 20, H);   // the seam flashes as they meet
+        c.fillStyle = `rgba(11,7,6,${hold})`; c.fillRect(0, 0, W, H); }
+    }
+    c.textAlign = 'left';
+    c.restore();
+  },
+});
 
 export class CutsceneDirector {
   constructor(g) { this.g = g; this.active = false; this.t = 0; this.sc = null; this.parts = []; }
@@ -446,11 +524,13 @@ export class CutsceneDirector {
     if (this.t >= s.dur) this._finish();
   }
 
-  advance() { if (this.active && this.sc.advance) this.sc.advance(); }
+  advance(click) { if (this.active && this.sc.advance) this.sc.advance(click); }
 
-  skip(force) {
+  // hard = really end the scene (jumping to another stage); otherwise a scene with a vote left in it stops at the vote
+  skip(force, hard) {
     if (!this.active || (!force && (this.t < 0.6 || this.sc.noSkip))) return;
     const s = this.sc;
+    if (!hard && s.skipToVote && s.skipToVote()) return;
     while (this.i < s.events.length) { const e = s.events[this.i++]; if (!e.sfx) e.fn(); }
     this._finish();
   }

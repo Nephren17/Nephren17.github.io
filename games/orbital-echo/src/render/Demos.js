@@ -79,7 +79,7 @@ const DEMOS = {
     c.fillStyle = g2 === 0 ? RD : AM; c.font = `700 22px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(g2 === 0 ? '高度 ↓' : g2 === 1 ? '高度 —' : '高度 ↑', w * 0.62, h * 0.2);
     key(c, w * 0.78, h * 0.26, 'SHIFT', g2 > 1, 104); key(c, w * 0.78, h * 0.26 + 60, 'CTRL', g2 === 0, 104);
   } },
-  salvage: { title: '靠近并抓取', rule: '加油门靠过去，到跟前会自动停住。然后别转。', draw(c, w, h, t) {
+  salvage: { title: '靠近并抓取', rule: '机头对准它才会靠近。到 20 米松手：智能跟随。杂物：小的打，大的躲。抓取时：打掉飞来的碎片，被撞就脱手。', draw(c, w, h, t) {
     const u = (t % 5) / 5, k = eo(u / 0.5), dist = 300 + (14 - 300) * k, wx = w * 0.3 + (1 - k) * w * 0.58 + 60, wy = h * 0.42;
     shipTop(c, w * 0.3, wy, Math.PI / 2);
     c.save(); c.translate(wx, wy); c.rotate(t * 0.6); c.strokeStyle = CR; c.fillStyle = '#2a2f33'; c.lineWidth = 2;

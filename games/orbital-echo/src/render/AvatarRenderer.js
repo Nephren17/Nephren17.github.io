@@ -13,10 +13,11 @@ function buf(w, h) {
 
 // Zarya's illustrated portraits (one per expression state). If a file is missing the procedural
 // drawing below is used instead.
-const ART = { zarya: {}, mira: {}, vesper: {} };
+const ART = { zarya: {}, mira: {}, vesper: {}, alice: {}, betty: {}, cora: {}, doris: {}, elsie: {}, faye: {}, cat: {}, owl: {} };
+const THREE = ['alice', 'betty', 'cora', 'doris', 'elsie', 'faye', 'cat', 'owl'];   // captives and mascots: calm / alert / peace only
 const ART_FILE = { CALM: 'calm', ALERT: 'alert', STATIC_GLITCH: 'glitch', AWAKENED: 'awakened', PEACE: 'peace' };
 if (typeof Image !== 'undefined') {
-  for (const who in ART) for (const k in ART_FILE) { const im = new Image(); im.src = new URL(`../../assets/${who}/${ART_FILE[k]}.png`, import.meta.url).href; ART[who][k] = im; }
+  for (const who in ART) for (const k in ART_FILE) { if (THREE.includes(who) && (k === 'STATIC_GLITCH' || k === 'AWAKENED')) continue; const im = new Image(); im.src = new URL(`../../assets/${who}/${ART_FILE[k]}.png`, import.meta.url).href; ART[who][k] = im; }
 }
 const ready = (im) => !!im && im.complete && im.naturalWidth > 0;
 

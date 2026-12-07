@@ -7,7 +7,7 @@ export const RECT = {
   avatar: { x: 30,   y: 330, w: 340,  h: 410 },
   camR:   { x: 1550, y: 44,  w: 340,  h: 236 },
   scope:  { x: 1550, y: 330, w: 340,  h: 410 },
-  comms:  { x: 30,   y: 792, w: 560,  h: 258 },
+  comms:  { x: 30,   y: 792, w: 500,  h: 258 },
 };
 export const RECT_LIST = [RECT.main, RECT.camL, RECT.avatar, RECT.camR, RECT.scope, RECT.comms];
 

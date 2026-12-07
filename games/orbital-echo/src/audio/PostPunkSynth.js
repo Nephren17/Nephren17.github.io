@@ -260,6 +260,16 @@ export class PostPunkSynth {
     if (heavy) this._noise(t + 0.07, 0.03, 'bandpass', 900, 1, 0.6, this.sfx);
   }
   tick() { if (this._ok()) this._tone('square', 1400, 1100, 0.03, 0.08); }
+  // the laser pulse: a hard crack, a falling whine, and the capacitor bank thumping empty
+  laser(hit) {
+    if (!this._ok()) return; const t = this.ctx.currentTime;
+    this._noise(t, 0.035, 'highpass', 3200, 0.7, 0.75, this.sfx);
+    this._tone('sawtooth', 3400, 240, 0.2, 0.3); this._tone('square', 1700, 120, 0.16, 0.14);
+    this._tone('sine', 150, 42, 0.26, 0.85);
+    if (hit) this._noise(t + 0.03, 0.12, 'bandpass', 1500, 1.2, 0.45, this.sfx);
+  }
+  // capacitor full again
+  ready() { if (this._ok()) { this._tone('sine', 660, 990, 0.06, 0.14); this._tone('triangle', 1320, 1980, 0.09, 0.07); } }
   explosion(mag = 0.6) {
     if (!this._ok()) return; const t = this.ctx.currentTime;
     const n = this._noise(t, 0.9, 'lowpass', 900, 0.7, Math.min(1, mag), this.sfx);

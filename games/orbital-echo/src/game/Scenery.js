@@ -26,6 +26,7 @@ const SETS = {
   2: ['flatsat', 'flatsat', 'debris', 'debris', 'debris', 'dish', 'station', 'yard'],
   3: ['flatsat', 'debris', 'debris', 'dish', 'station', 'ring', 'powersat'],
   4: ['debris', 'debris', 'flatsat', 'yard', 'ring', 'powersat', 'station'],
+  5: ['debris', 'debris', 'debris', 'flatsat', 'dish', 'ring', 'powersat'],
 };
 
 export class Scenery {

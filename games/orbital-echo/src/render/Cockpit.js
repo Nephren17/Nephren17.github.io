@@ -34,8 +34,8 @@ function buildBezel() {
     c.fillStyle = '#6a8f89';
     for (const [dx, dy] of [[-8, -8], [r.w + 8, -8], [-8, r.h + 8], [r.w + 8, r.h + 8]]) { c.beginPath(); c.arc(r.x + dx, r.y + dy, 3, 0, 7); c.fill(); }
   }
-  plate(608, 778, 704, 286); plate(1326, 778, 578, 286);
-  c.fillStyle = '#4c6a65'; c.fillText('ИНДИКАТОРЫ ИН-18', 624, 775); c.fillText('ПУЛЬТ', 1342, 775);
+  plate(556, 778, 770, 286); plate(1338, 778, 566, 286);
+  c.fillStyle = '#4c6a65'; c.fillText('ИНДИКАТОРЫ ИН-18', 572, 775); c.fillText('ПУЛЬТ', 1354, 775);
   return cv;
 }
 
@@ -240,8 +240,10 @@ function drawTune(c, g) {
 // The current line is spoken on the main screen, in a box with the speaker's face: that is where
 // the player is looking. (The comms terminal below keeps the scroll-back.)
 const SPEAKER = {
-  'ЗАРЯ': ['zarya', 'ЗАРЯ · МЕХАНИКА · 机械', null], 'МИРА': ['mira', 'МИРА · ПИТАНИЕ · 供电', '#9fd6c9'], 'НАВ': [null, 'НАВИГАЦИЯ · 导航 · 你', '#ffffff'],
+  'ЗАРЯ': ['zarya', 'ЗАРЯ · МЕХАНИКА · 机械', null], 'МИРА': ['mira', 'МИРА · ПИТАНИЕ · 供电', '#9fd6c9'], 'НАВ': [null, 'ВОСТОК · 东方 · 你', '#ffffff'],
   'VESPER': ['vesper', 'VESPER', '#c9b3ff'], 'ЦУП': [null, 'ЦУП · GROUND COMMAND', '#ff9a4a'], 'SYS': [null, 'СИСТЕМА · SYSTEM', null],
+  'ALICE': ['alice', 'ALICE · 爱丽丝 · 侦察', '#d9c7a0'], 'BETTY': ['betty', 'BETTY · 贝蒂 · 护盾', '#c8c0d8'], 'CORA': ['cora', 'CORA · 科拉 · 无人机', '#c98a6a'],
+  'DORIS': ['doris', 'DORIS · 多丽丝 · 聚光镜', '#a8b890'], 'ELSIE': ['elsie', 'E█████ · 电子战', '#d8d0e0'],
 };
 function drawComm(c, g) {
   const e = g.log[g.log.length - 1];
@@ -392,6 +394,11 @@ function drawMain(c, g) {
     const ch = g.charge;
     c.strokeStyle = ch >= 1 ? '#ffffff' : col; c.globalAlpha = ch >= 1 ? 1 : 0.9; c.lineWidth = ch >= 1 ? 3 : 5;
     c.beginPath(); c.arc(g.mx, g.my, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch); c.stroke(); c.globalAlpha = 1;
+    // the shot kicks the reticle open; a full capacitor snaps a ring shut around it
+    const fa = g.time - (g.fireT ?? -9), ra = g.time - (g.readyT ?? -9);
+    if (fa < 0.28) { const u = fa / 0.28, e3 = 1 - Math.pow(1 - u, 3); c.strokeStyle = '#ffffff'; c.globalAlpha = 1 - u; c.lineWidth = 4 * (1 - u) + 1; c.beginPath(); c.arc(g.mx, g.my, 26 + 60 * e3, 0, 7); c.stroke();
+      c.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(g.mx + dx * (34 + 40 * e3), g.my + dy * (34 + 40 * e3)); c.lineTo(g.mx + dx * (52 + 60 * e3), g.my + dy * (52 + 60 * e3)); } c.stroke(); c.globalAlpha = 1; }
+    if (ra < 0.22) { const u = ra / 0.22; c.strokeStyle = '#ffffff'; c.globalAlpha = 1 - u; c.lineWidth = 3; c.beginPath(); c.arc(g.mx, g.my, 52 - 26 * u, 0, 7); c.stroke(); c.globalAlpha = 1; }
   }
   c.restore();
 }
@@ -422,7 +429,7 @@ function drawCam(c, g, side) {
   staticNoise(c, r, 0.25 + g.shake);
   c.fillStyle = th.fg; c.font = `13px ${FONT.mono}`;
   c.fillText(side < 0 ? 'КАМ-1 ЛБ' : 'КАМ-2 ПБ', r.x + 12, r.y + 20);
-  c.fillText(`${g.year.slice(0, 4)}.09.19 06:${pad((g.time / 60) % 60, 2)}:${pad(g.time % 60, 2)}`, r.x + 12, r.y + r.h - 12);
+  c.fillText(`${g.dateParts().join('/')} 06:${pad((g.time / 60) % 60, 2)}:${pad(g.time % 60, 2)}`, r.x + 12, r.y + r.h - 12);
   if (Math.sin(g.time * 4) > 0) { c.fillStyle = th.hot; c.beginPath(); c.arc(r.x + r.w - 20, r.y + 16, 5, 0, 7); c.fill(); }
   c.restore();
 }
@@ -564,7 +571,7 @@ function drawScope(c, g) {
   for (let i = 0; i <= 8; i++) { const x = r.x + r.w * i / 8; c.moveTo(x, r.y); c.lineTo(x, r.y + r.h); }
   for (let i = 0; i <= 10; i++) { const y = r.y + r.h * i / 10; c.moveTo(r.x, y); c.lineTo(r.x + r.w, y); }
   c.stroke();
-  const hs = g.hist, N = hs.n, jit = g.lv.hit * 7;
+  const hs = g.hist, N = hs.n, jit = g.lv.hit * 3.5;
   const trace = (arr, yc, sc, col, lim) => {
     c.strokeStyle = col; c.lineWidth = 2; c.beginPath();
     for (let i = 0; i < N; i++) {
@@ -594,7 +601,7 @@ function drawScope(c, g) {
 }
 
 // ---------- comms terminal ----------
-const WHO_COL = { 'МИРА': '#9fd6c9', 'ЗАРЯ': null, 'ЦУП': '#ff9a4a', 'VESPER': '#c9b3ff', 'SYS': null };
+const WHO_COL = { 'МИРА': '#9fd6c9', 'ЗАРЯ': null, 'ЦУП': '#ff9a4a', 'VESPER': '#c9b3ff', 'SYS': null, 'ALICE': '#d9c7a0', 'BETTY': '#c8c0d8', 'CORA': '#c98a6a', 'DORIS': '#a8b890', 'ELSIE': '#d8d0e0' };
 function wrap(c, text, maxW) {
   const out = []; let line = '';
   const toks = /[一-鿿]/.test(text) ? [...text] : text.split(/(?<= )/);
@@ -675,20 +682,32 @@ function buildNixie(cw, ch) {
   dc.shadowBlur = 0; dc.fillStyle = '#ffe9c4'; dc.beginPath(); dc.arc(gx + gw + 5, gy + gh - 1, 1, 0, 7); dc.fill();
   return { S, M, ghost, digits, dot };
 }
+// The panel is the station's own: Russian. The small teal notes beside each legend are the crew's
+// machine translation, pencilled in for the navigator — and marked as such.
+const NOTE = '#8fd0c2';
+function note(c, zh, x, y, align = 'left') {
+  c.save(); c.font = `13px ${FONT.mono}`; c.textAlign = align; c.fillStyle = NOTE; c.globalAlpha = 0.9;
+  const s = '‹' + zh + '›'; c.fillText(s, x, y);
+  const w = c.measureText(s).width, x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  c.strokeStyle = NOTE; c.globalAlpha = 0.45; c.lineWidth = 1; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(x0, y + 4); c.lineTo(x0 + w, y + 4); c.stroke();
+  c.restore();
+}
 function drawNixies(c, g) {
   const groups = [
-    { label: '高度 km', s: pad(g.body.alt, 3) },
-    { label: '自旋 °/s', s: pad(Math.min(999, g.body.rateDeg * 10), 3), dot: 1 },
-    { label: '燃料 %', s: pad(g.prop, 3) },
-    { label: '年份', s: g.year.padStart(4, '0') },
+    { label: 'ВЫСОТА км', zh: '高度 千米', s: pad(g.body.alt, 3) },
+    { label: 'ВРАЩЕНИЕ °/с', zh: '自旋 度/秒', s: pad(Math.min(999, g.body.rateDeg * 10), 3), dots: [1] },
+    { label: 'ТОПЛИВО %', zh: '燃料', s: pad(g.prop, 3) },
+    { label: 'ДАТА', zh: '日期 月.日.年', s: g.dateParts().join(''), dots: [1, 3] },
   ];
-  let x = 614, idx = 0; const y = 862, cw = 48, ch = 96;
+  if (g.jamT > 0) for (let i = 0; i < 3; i++) groups[i].s = pad(Math.random() * 999, 3);   // jammed: the instruments lie
+  let x = 580, idx = 0; const y = 892, cw = 44, ch = 96;
   if (!NX) NX = buildNixie(cw, ch);
   const dw = NX.ghost.width / NX.S, dh = NX.ghost.height / NX.S;
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   for (const gr of groups) {
     const gw = gr.s.length * cw;
-    c.fillStyle = '#ffc878'; c.font = `700 16px ${FONT.gost}`; c.fillText(gr.label, x + gw / 2, y - 14);
+    c.fillStyle = '#ffc878'; c.font = `700 16px ${FONT.gost}`; c.fillText(gr.label, x + gw / 2, y - 36);
+    note(c, gr.zh, x + gw / 2, y - 16, 'center'); c.textAlign = 'center';
     c.fillStyle = '#060303'; c.strokeStyle = '#2c3f3b'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(x - 5, y - 5, gw + 10, ch + 10, 5); c.fill(); c.stroke();
     for (let k = 0; k < gr.s.length; k++, idx++) {
       const tx = x + k * cw, p = g.nixie[idx], ox = tx - NX.M, oy = y - NX.M;
@@ -696,18 +715,19 @@ function drawNixies(c, g) {
       if (p >= 1 || (p > 0 && Math.random() < p)) {
         c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.9 + Math.random() * 0.1;
         c.drawImage(NX.digits[+gr.s[k]] || NX.digits[0], ox, oy, dw, dh);
-        if (gr.dot === k) c.drawImage(NX.dot, ox, oy, dw, dh);
+        if (gr.dots && gr.dots.includes(k)) c.drawImage(NX.dot, ox, oy, dw, dh);
         c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
       }
     }
-    x += gw + 20;
+    x += gw + 22;
   }
   c.textAlign = 'left';
+  c.fillStyle = NOTE; c.globalAlpha = 0.6; c.font = `12px ${FONT.mono}`; c.fillText('‹ › 译注由 МИРА 自动生成，仅供参考。条例未要求翻译准确。', 580, 1040); c.globalAlpha = 1;
 }
 
 // ---------- lamp panel ----------
 function drawPanel(c, g) {
-  const x0 = 1346, y0 = 800, blink = Math.sin(g.time * 12) > 0;
+  const x0 = 1356, y0 = 810, blink = Math.sin(g.time * 12) > 0;
   c.textBaseline = 'alphabetic';
   for (let i = 0; i < 3; i++) {
     const x = x0 + i * 82, on = g.phase === i;
@@ -718,29 +738,37 @@ function drawPanel(c, g) {
     c.font = `600 12px ${FONT.gost}`; c.fillText(`[${i + 1}]`, x + 35, y0 + 62);
   }
   c.textAlign = 'left'; c.fillStyle = '#9fc9c2'; c.font = `600 13px ${FONT.gost}`;
-  const seg = (y, label, v, colOn) => {
-    c.fillStyle = '#9fc9c2'; c.fillText(label, 1610, y - 6);
-    for (let i = 0; i < 14; i++) { c.fillStyle = i < Math.round(v * 14) ? colOn : '#0f1a19'; c.fillRect(1610 + i * 20, y, 16, 14); }
+  const seg = (y, label, zh, v, colOn) => {
+    c.fillStyle = '#9fc9c2'; c.font = `600 13px ${FONT.gost}`; c.fillText(label, 1616, y - 8); note(c, zh, 1616 + c.measureText(label).width + 10, y - 8);
+    for (let i = 0; i < 14; i++) { c.fillStyle = i < Math.round(v * 14) ? colOn : '#0f1a19'; c.fillRect(1616 + i * 19.5, y, 15.5, 16); }
   };
-  seg(814, '船体', g.hull / 100, g.hull < 35 ? '#ff5533' : '#aaffcc');
+  seg(y0 + 36, 'КОРПУС', '船体', g.hull / 100, g.hull < 35 ? '#ff5533' : '#aaffcc');
   const lamps = [
-    ['СТАБ · STAB', g.mode === 'play', '#aaffcc'],
-    ['РСУ · RCS', g.rcs.some((v) => v !== 0), '#ffd27a'],
-    ['ТРЕВОГА · ALARM', (g.body.rateDeg > 110 || g.body.alt < 320 || g.hull < 30) && blink && g.mode === 'play', '#ff5533'],
-    [g.theme === 'cold' ? 'TAPE LOOP' : 'ЦУП · 200 OK', g.theme === 'cold' ? blink : true, g.theme === 'cold' ? '#8a9a98' : '#aaffcc'],
+    ['СТАБИЛИЗАЦИЯ', g.mode === 'play', '#aaffcc', '自动稳定'],
+    ['РСУ', g.rcs.some((v) => v !== 0), '#ffd27a', '姿控喷口'],
+    ['ТРЕВОГА', (g.body.rateDeg > 110 || g.body.alt < 320 || g.hull < 30) && blink && g.mode === 'play', '#ff5533', '警报'],
+    [g.theme === 'cold' ? 'TAPE LOOP' : 'ЦУП · 200 OK', g.theme === 'cold' ? blink : true, g.theme === 'cold' ? '#8a9a98' : '#aaffcc', '地面在线'],
   ];
-  lamps.forEach(([label, on, col], i) => {
-    const x = x0 + i * 136, y = 896;
+  lamps.forEach(([label, on, col, zh], i) => {
+    const x = x0 + i * 136, y = y0 + 98;
+    note(c, zh, x + 62, y + 58, 'center');
     c.fillStyle = on ? col : '#101a19'; c.strokeStyle = '#3d6661';
     if (on) { c.shadowColor = col; c.shadowBlur = 14; }
     c.beginPath(); c.roundRect(x, y, 124, 38, 5); c.fill(); c.shadowBlur = 0; c.stroke();
     c.fillStyle = on ? '#000' : '#48706a'; c.font = `700 13px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(label, x + 62, y + 24);
   });
   c.textAlign = 'left'; c.fillStyle = '#7fa8a1'; c.font = `600 13px ${FONT.gost}`;
-  c.fillText('WASD 转向   QE 滚转   SHIFT / CTRL 油门   左键 开火   右键 调波形   123 相位   P 暂停', x0, 964);
-  
-  
-  if (g.trackName) { c.fillStyle = '#48706a'; c.fillText('♪ ' + g.trackName, x0, 986); }
+  const keys = [[['WASD', 'ПОВОРОТ', '转向'], ['QE', 'КРЕН', '滚转'], ['SHIFT/CTRL', 'ТЯГА', '油门'], ['P', 'ПАУЗА', '暂停']],
+    [['ЛКМ', 'ОГОНЬ', '左键开火'], ['ПКМ', 'ВОЛНА', '右键调波形'], ['1 2 3', 'ФАЗА', '相位']]];
+  keys.forEach((row, j) => {
+    let kx = x0; const ky = y0 + 190 + j * 26;
+    for (const [k, ru, zh] of row) {
+      c.font = `700 13px ${FONT.mono}`; c.fillStyle = '#c8e6df'; c.fillText(k, kx, ky); kx += c.measureText(k).width + 6;
+      c.font = `600 13px ${FONT.gost}`; c.fillStyle = '#7fa8a1'; c.fillText(ru, kx, ky); kx += c.measureText(ru).width + 5;
+      note(c, zh, kx, ky); c.font = `13px ${FONT.mono}`; kx += c.measureText('‹' + zh + '›').width + 16;
+    }
+  });
+  if (g.trackName) { c.fillStyle = '#48706a'; c.font = `600 13px ${FONT.gost}`; c.fillText('♪ ' + g.trackName, x0, y0 + 240); }
 }
 
 export function drawCockpit(c, g) {

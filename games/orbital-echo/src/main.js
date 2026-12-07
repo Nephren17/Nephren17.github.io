@@ -4,9 +4,9 @@ import { RigidBody6DOF, quat, N_ORB } from './physics/RigidBody6DOF.js';
 import { CRTPipeline } from './render/CRTShader.js';
 import { CutsceneDirector } from './render/CutsceneDirector.js';
 import { drawCockpit } from './render/Cockpit.js';
-import { drawTitle } from './render/StoryScenes.js';
+import { drawTitle, drawPointer } from './render/StoryScenes.js';
 import { PostPunkSynth } from './audio/PostPunkSynth.js';
-import { CampaignManager } from './game/CampaignManager.js';
+import { CampaignManager, LAST_STAGE } from './game/CampaignManager.js';
 import { World } from './game/World.js';
 import { Scenery } from './game/Scenery.js';
 
@@ -25,7 +25,7 @@ catch (e) { console.warn('CRT shader disabled:', e.message); fallback = view.get
 const HN = 240;
 const g = {
   time: 0, mode: 'title', theme: 'warm', th: THEMES.warm, phase: 1,
-  hull: 100, prop: 100, charge: 1, year: '1991', nixie: new Float32Array(13),
+  hull: 100, prop: 100, charge: 1, year: '1991', nixie: new Float32Array(16),
   keys: {}, mx: W / 2, my: H / 2, drag: null, rcs: [0, 0, 0], sas: false,
   shake: 0, flash: 0, tearT: 0, tearY: 0.5, alertT: 0, vesperT: 0, alarmT: 0, mmT: 0,
   zarya: { base: 'CALM', mat: 0, force: null }, vesper: { state: 'CALM' },
@@ -33,11 +33,20 @@ const g = {
   crt: { gun: [1, 1, 1], sat: 1, tint: [1, 1, 1], power: [0, 0] },
   lv: { bass: 0, hit: 0 },
   hist: { n: HN, i: 0, wx: new Float32Array(HN), wy: new Float32Array(HN), wz: new Float32Array(HN), tau: new Float32Array(HN) },
-  thr: 0.5, paused: false, sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
+  thr: 0.5, hitStop: 0, paused: false, sun: [0.5, 0.5, 0.7], wasDesat: false, wave: { f: 2, a: 100 }, agent: 'zarya', goal: '', goalT: 0, lastImp: null, stars: [], dust: [], sv: [0, 0], off: [0, 0, 0], strafe: [0, 0], corridor: 0, gear: 1, spd: 1, dist: 0, glitch: 0, glitchSeed: 0,
   body: new RigidBody6DOF(),
   audio: new PostPunkSynth(),
 };
 g.CORRIDOR = 50;
+// Difficulty only moves numbers — the story and the votes are the same on all three.
+//   spd: closing speed of everything inbound   dmg: hull damage taken   charge: laser recharge time   hit: damage a boss takes per hit
+g.DIFFS = [
+  { name: '见习', note: '来袭更慢 · 船体更厚 · 充能更快', spd: 0.8, dmg: 0.6, charge: 0.75, hit: 1.4 },
+  { name: '标准', note: '设计时的手感', spd: 1, dmg: 1, charge: 1, hit: 1 },
+  { name: '困难', note: '来袭更快 · 船体更薄 · 充能更慢', spd: 1.2, dmg: 1.4, charge: 1.25, hit: 0.8 },
+];
+g.setDiff = (i) => { g.diffI = Math.max(0, Math.min(2, i)); g.diff = g.DIFFS[g.diffI]; try { localStorage.setItem('orbital-echo-diff', String(g.diffI)); } catch (e) { /* storage unavailable */ } };
+{ let d0 = 1; try { const v = Number(localStorage.getItem('orbital-echo-diff')); if (v === 0 || v === 2) d0 = v; } catch (e) { /* default */ } g.diffI = d0; g.diff = g.DIFFS[d0]; }
 g.world = new World(g);
 g.scenery = new Scenery(g); g.scenery.reset(1);
 g.director = new CutsceneDirector(g);
@@ -72,8 +81,8 @@ g.blastNear = (p, P) => {
   if (kick > 0.08) g.tear(0.15);
   g.audio.explosion(Math.min(1, 0.3 + kick));
 };
-g.hullHit = (dmg, p, strength) => { g.hull -= dmg; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
-g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner(`相位不对 —— 先按 ${shield + 1}`); };
+g.hullHit = (dmg, p, strength) => { g.hull -= dmg * g.diff.dmg; g.hullT = g.time; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
+g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner((g.phaseHints || [0, 0, 0])[shield] < 2 ? `相位不对 —— 先按 ${shield + 1}` : '相位不对'); };
 g.die = (why) => {
   if (g.mode !== 'play') return;
   g.mode = 'dead'; g.audio.explosion(1); g.audio.rcs(0); g.tear(0.6); g.shake = 1; g.flash = 1; g.zarya.force = 'STATIC_GLITCH';
@@ -86,7 +95,7 @@ g.die = (why) => {
 };
 g.finish = () => {
   g.mode = 'end';
-  overlay.innerHTML = '<h1>КОНЕЦ</h1><h2>轨道回声：2191</h2><div class="keys">两台机器终于睡着了。地球依旧寂静。<br><b>R</b> — 重新通电 · REBOOT</div>';
+  overlay.innerHTML = '<h1>ПРОДОЛЖЕНИЕ СЛЕДУЕТ</h1><h2>未完待续 · 第五章完</h2><div class="keys">第六章　背阴面 —— 尚未值班。<br><b>R</b> — 重新通电 · REBOOT</div>';
   overlay.style.color = '#ffc878'; overlay.classList.remove('hidden');
 };
 g.resetShip = () => { g.body.reset(); g.thr = 0.5; g.spd = 1; g.sv = [0, 0]; g.off = [0, 0, 0]; g.strafe = [0, 0]; g.hull = 100; g.prop = 100; g.charge = 1; g.shake = 0; g.flash = 0; g.dead = null; g.drag = null; g.alertT = 0; g.vesperT = 0; };
@@ -124,9 +133,7 @@ function sim(dt) {
   // The ship flies where its nose points: turn off the track axis and it really drifts that way.
   const fw = b.forward(), fl = Math.hypot(fw[0], fw[1]), dead = 0.03;
   if (fl > dead) { const kf = (fl - dead) / fl * FLY * g.spd; vel[0] += fw[0] * kf; vel[1] += fw[1] * kf; }
-  const wreck = g.world.box && !g.world.box.done && g.world.box.p[2] < 16 ? g.world.box : null;
-  if (wreck) { vel[0] += wreck.p[0] * 0.3; vel[1] += wreck.p[1] * 0.3; }      // proximity operations: null our lateral offset from the wreck
-  else if (!ain) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.09;          // station-keeping eases us back toward the track
+  if (!ain) for (let i = 0; i < 3; i++) vel[i] -= g.off[i] * 0.09;          // station-keeping eases us back toward the track
   // Physical drift: impulses from blasts and launches (b.vel, m/s) plus orbital relative motion.
   // Clohessy–Wiltshire equations about the reference orbit (x cross-track, y radial, z along-track):
   //   ẍ = −n²x      ÿ = 3n²y + 2nż      z̈ = −2nẏ
@@ -175,7 +182,8 @@ function sim(dt) {
   g.spd += (thrSpd(g.thr) - g.spd) * Math.min(1, dt * 0.9);
   g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
-  g.charge = Math.min(1, g.charge + dt / 1.3);          // the laser capacitor takes 1.3 s to refill
+  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge));   // the laser capacitor takes about 1.3 s to refill
+    if (was && g.charge >= 1) { g.readyT = g.time; g.audio.ready(); } }
   g.world.update(dt);
   // history for the oscilloscope
   const hs = g.hist; hs.wx[hs.i] = b.w[0] * DEG; hs.wy[hs.i] = b.w[1] * DEG; hs.wz[hs.i] = b.w[2] * DEG; hs.tau[hs.i] = b.extSpike; hs.i = (hs.i + 1) % hs.n;
@@ -192,20 +200,27 @@ function start() {
   overlay.classList.add('hidden');
   g.audio.start();
   const st = Number(params.get('stage'));
-  if (st >= 1 && st <= 4) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
+  if (st >= 1 && st <= LAST_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
   else { g.mode = 'boot'; g.director.play('boot', {}, () => g.campaign.startStage(1)); }
 }
 // Debug shortcuts. N: next stage (from the title: power on; in the last stage: play the ending).
 // B: skip whatever the current stage is waiting for (a wave, a salvage, a story scene).
+// The machine keeps a two-digit year. One watch a day: stage 1 is 09/19, the next one 09/20, …
+g.dateParts = () => { const d = new Date(1991, 8, 19 + Math.max(0, (g.campaign ? g.campaign.stage : 1) - 1)); return [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'), g.year.slice(-2)]; };
+if (new URLSearchParams(location.search).has('dbg')) window.__g  = g;   // ?dbg: expose the state for testing
 function debugNext(stepOnly) {
-  if (g.mode === 'title') return start();
-  if (g.mode === 'end') return;
-  if (g.director.active) { const boot = g.mode === 'boot'; g.director.skip(true); if (boot || stepOnly) return; }
+  if (g.mode === 'title' || g.mode === 'end') return;     // the title is where the difficulty is chosen: no shortcut past it
+  // A decision is never skipped. With a vote on screen both keys do nothing; and until this stage's
+  // vote has been cast, N only steps forward like B (which stops at the vote) instead of leaving the stage.
+  const sc0 = g.director.active && g.director.sc;
+  if (sc0 && sc0.voting && sc0.voting()) return;
+  if (!stepOnly && g.mode === 'play' && !Object.keys(g.votes || {}).some((k) => k.endsWith(String(g.campaign.stage)))) stepOnly = true;
+  if (g.director.active) { const boot = g.mode === 'boot'; g.director.skip(true, !stepOnly); if (boot || stepOnly) return; }
   if (g.mode === 'dead') { g.zarya.force = null; g.dead = null; g.mode = 'play'; }
   if (stepOnly) return g.campaign.skipStep();
   const st = g.campaign.stage;
-  if (st < 4) g.campaign.startStage(st + 1);
-  else { g.campaign.gen = null; g.world.reset(); g.director.play('ending', {}, () => g.finish()); }
+  if (st < LAST_STAGE) g.campaign.startStage(st + 1);
+  else { g.campaign.gen = null; g.world.reset(); g.finish(); }
   g.setBanner('调试：跳到第 ' + Math.min(4, st + 1) + ' 关');
 }
 function restart() {
@@ -217,7 +232,11 @@ const inMain = () => g.mx > RM.x && g.mx < RM.x + RM.w && g.my > RM.y && g.my < 
 const canAct = () => g.mode === 'play' && !g.director.active;
 
 addEventListener('keydown', (e) => {
-  if (g.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) return start();
+  if (g.mode === 'title') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') { g.setDiff(g.diffI - 1); g.audio.tick(); return; }
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') { g.setDiff(g.diffI + 1); g.audio.tick(); return; }
+    if (e.code === 'Enter' || e.code === 'Space') return start();
+  }
   if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume (the menu holds the sound settings)
     g.paused = !g.paused; g.keys = {}; g.audio.rcs(0); if (!g.paused) saveSound();
     return;
@@ -243,13 +262,18 @@ addEventListener('wheel', (e) => { if (performance.now() - wheelT < 180) return;
 addEventListener('beforeunload', (e) => { if (g.mode === 'play' || g.mode === 'boot' || g.mode === 'dead') { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('keyup', (e) => { g.keys[e.code] = false; });
 addEventListener('blur', () => { g.keys = {}; });
-addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); });
+addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); g.mseen = g.time; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => {
-  [g.mx, g.my] = toScene(e);
+  [g.mx, g.my] = toScene(e); g.mseen = g.clickT = g.time;
   if (g.paused) { menuClick(); return; }
-  if (g.mode === 'title') return start();
-  if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(); return; }
+  if (g.mode === 'title') {
+    // the title is one bent tube: bend the mouse the same way before testing the difficulty boxes
+    const px = g.mx / W * 2 - 1, py = g.my / H * 2 - 1, f = (1 + 0.07 * (px * px + py * py)) / 1.07, x = (px * f * 0.5 + 0.5) * W, y = (py * f * 0.5 + 0.5) * H;
+    for (const r of g.titleRects || []) if (x >= r.x - 6 && x <= r.x + r.w + 6 && y >= r.y - 6 && y <= r.y + r.h + 6) { g.setDiff(r.i); return; }
+    return start();
+  }
+  if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(true); return; }
   if (!canAct() || !inMain()) return;
   if (e.button === 0) g.world.fire(g.mx, g.my);
   else if (e.button === 2) g.drag = { x0: g.mx, y0: g.my };
@@ -282,7 +306,7 @@ const hexRgb = (h) => rgbCache[h] || (rgbCache[h] = [1, 3, 5].map((i) => parseIn
 // Rows: three volumes and the music choice. ↑/↓ pick a row, ←/→ change it, Enter on the last row
 // opens a file dialog for your own track. The music keeps playing while paused so you can hear it.
 const TRACKS = [['auto', '跟随剧情'], ['war', '战斗'], ['truth', '真相'], ['peace', '安眠'], ['off', '关闭音乐'], ['file', '自己的文件']];
-const MENU = [['master', '总音量'], ['music', '音乐音量'], ['sfx', '音效音量'], ['track', '音乐'], ['load', '载入自己的音乐文件…']];
+const MENU = [['diff', '难度'], ['master', '总音量'], ['music', '音乐音量'], ['sfx', '音效音量'], ['track', '音乐'], ['load', '载入自己的音乐文件…']];
 const menu = { row: 0, rects: [] };
 const picker = document.createElement('input');
 picker.type = 'file'; picker.accept = 'audio/*,.mp3,.ogg,.wav,.m4a,.flac';
@@ -301,7 +325,8 @@ function menuAdjust(row, d) {
     let i = TRACKS.findIndex((t) => t[0] === g.audio.pick);
     do { i = (i + d + TRACKS.length) % TRACKS.length; } while (TRACKS[i][0] === 'file' && !g.audio.custom);   // "own file" only once one is loaded
     g.audio.setPick(TRACKS[i][0]); if (TRACKS[i][0] !== 'file') g.trackName = '';
-  } else if (key === 'load') { if (picker.click) picker.click(); }
+  } else if (key === 'diff') g.setDiff((g.diffI + d + 3) % 3);
+  else if (key === 'load') { if (picker.click) picker.click(); }
   else g.audio.setVol(key, Math.round((g.audio.vol[key] + d * 0.05) * 20) / 20);
   g.audio.tick();
 }
@@ -316,9 +341,9 @@ function menuClick() {
   for (const r of menu.rects) if (g.mx >= r.x && g.mx <= r.x + r.w && g.my >= r.y && g.my <= r.y + r.h) { menu.row = r.row; if (r.d) menuAdjust(r.row, r.d); return; }
 }
 function drawPause(c) {
-  const pw = 980, ph = 600, px = (W - pw) / 2, py = (H - ph) / 2, CRM = '#e9dcc0', K = '#0b0706', RDC = '#d8321c';
+  const pw = 1100, ph = 720, px = (W - pw) / 2, py = (H - ph) / 2, CRM = '#e9dcc0', K = '#0b0706', RDC = '#d8321c';
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.textBaseline = 'alphabetic';
-  c.fillStyle = 'rgba(6,3,2,0.78)'; c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(6,3,2,0.93)'; c.fillRect(0, 0, W, H);
   c.fillStyle = K; c.fillRect(px, py, pw, ph); c.strokeStyle = CRM; c.lineWidth = 3; c.strokeRect(px, py, pw, ph);
   c.fillStyle = CRM; c.fillRect(px, py, pw, 110);
   c.fillStyle = K; c.textAlign = 'left'; c.font = '92px ' + FONT.imp; c.fillText('ПАУЗА', px + 34, py + 88);
@@ -330,17 +355,19 @@ function drawPause(c) {
     if (on) { c.fillStyle = 'rgba(233,220,192,0.12)'; c.fillRect(px + 20, y - 10, pw - 40, 66); c.fillStyle = RDC; c.fillRect(px + 20, y - 10, 8, 66); }
     c.fillStyle = on ? '#ffffff' : CRM; c.textAlign = 'left'; c.font = '600 30px ' + FONT.gost; c.fillText(label, px + 50, y + 34);
     const bx = px + 330, bw = 470;
-    if (key === 'track') {
+    if (key === 'diff') {
+      c.textAlign = 'center'; c.font = '700 30px ' + FONT.gost; c.fillText(g.diff.name, bx + bw / 2, y + 34);
+    } else if (key === 'track') {
       const cur = TRACKS.find((t) => t[0] === g.audio.pick) || TRACKS[0];
       c.textAlign = 'center'; c.font = '700 30px ' + FONT.gost; c.fillText(cur[0] === 'file' ? '♪ ' + (g.trackName || '自己的文件').slice(0, 22) : cur[1], bx + bw / 2, y + 34);
     } else if (key === 'load') {
-      c.textAlign = 'center'; c.font = '500 24px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.6)'; c.fillText('Enter 或点击这里选择 mp3 / ogg / wav；也可以直接把文件拖进窗口', px + pw / 2 + 110, y + 32);
+      c.font = '500 22px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.6)'; c.textAlign = 'right'; c.fillText('回车或点击选择，也可以把文件拖进窗口', px + pw - 50, y + 32);
       menu.rects.push({ row: i, d: 1, x: px + 20, y: y - 10, w: pw - 40, h: 66 });
       return;
     } else {
       const v = g.audio.vol[key];
       for (let k = 0; k < 20; k++) { c.fillStyle = k < Math.round(v * 20) ? (on ? '#ffffff' : CRM) : 'rgba(233,220,192,0.16)'; c.fillRect(bx + k * (bw / 20), y + 8, bw / 20 - 4, 34); }
-      c.textAlign = 'right'; c.font = '28px ' + FONT.mono; c.fillStyle = on ? '#ffffff' : CRM; c.fillText(Math.round(v * 100) + '%', px + pw - 100, y + 36);
+      c.textAlign = 'right'; c.font = '28px ' + FONT.mono; c.fillStyle = on ? '#ffffff' : CRM; c.fillText(Math.round(v * 100) + '%', px + pw - 60, y + 36);
     }
     // ◀ ▶ buttons (also the click targets)
     for (const [d, x] of [[-1, bx - 52], [1, bx + bw + 14]]) {
@@ -350,7 +377,10 @@ function drawPause(c) {
     }
     menu.rects.push({ row: i, d: 0, x: px + 20, y: y - 10, w: 290, h: 66 });
   });
-  c.textAlign = 'center'; c.font = '500 22px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.55)';
+  c.fillStyle = 'rgba(233,220,192,0.25)'; c.fillRect(px + 20, py + ph - 108, pw - 40, 2);
+  c.textAlign = 'center'; c.font = '500 24px ' + FONT.gost; c.fillStyle = CRM;
+  c.fillText('难度「' + g.diff.name + '」：' + g.diff.note, W / 2, py + ph - 70);
+  c.font = '500 22px ' + FONT.gost; c.fillStyle = 'rgba(233,220,192,0.55)';
   c.fillText('↑ ↓ 选择      ← → 调整      也可以用鼠标点两侧的箭头', W / 2, py + ph - 26);
   c.restore();
 }
@@ -358,13 +388,13 @@ function drawPause(c) {
 // ---------- main loop ----------
 let last = performance.now();
 function frame(now) {
-  const dt = g.paused ? 0 : Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;   // paused: time simply stops
+  const rdt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)), dt = g.paused ? 0 : rdt; last = now;   // paused: time simply stops
   g.time += dt;
   g.audio.applyVol();
   g.lv = g.audio.update(dt);
   { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
   // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
-  if (g.lv.newHit && g.mode !== 'title') { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
+  if (g.lv.newHit && g.mode !== 'title' && !g.paused) { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
   g.glitch *= Math.exp(-dt * 11);
   g.director.update(dt);
   // fly through the debris field
@@ -383,16 +413,20 @@ function frame(now) {
 
   drawCockpit(ctx, g);
   g.director.draw(ctx);
-  if (g.mode === 'title') drawTitle(ctx, g.time);
+  if (g.mode === 'title') drawTitle(ctx, g.time, g);
+  // Story scenes and the title are one big tube: the pointer is drawn on the tube itself, so it bends
+  // with the glass and sits exactly on what it clicks. Paused: the plain system cursor for the menu.
+  if ((g.mode === 'title' || g.director.isFull()) && !g.paused) drawPointer(ctx, g);
   if (g.paused) drawPause(ctx);
+  { const cur = g.paused ? 'default' : 'none'; if (view.style.cursor !== cur) view.style.cursor = cur; }
 
   if (crt) {
-    const hit = g.lv.hit, sh = g.shake, tr = g.tearT > 0 ? 1 : 0;
+    const still = g.paused, hit = still ? 0 : g.lv.hit, sh = still ? 0 : g.shake, tr = g.tearT > 0 && !still ? 1 : 0;   // paused: a clean, steady picture for the menu
     crt.render(scene, {
       time: g.time, conv: 0, bleed: 0, tear: tr, tearY: g.tearY, jitter: 0,
-      flicker: (Math.random() - 0.5) * 0.02 + hit * 0.04, decay: Math.pow(0.3, dt * 60), noise: 0.018 + sh * 0.05,
+      flicker: (Math.random() - 0.5) * 0.01 + hit * 0.02, decay: g.paused ? 0 : Math.pow(0.3, rdt * 60), noise: 0.009 + sh * 0.025,
       gcol: hexRgb(g.th.fg), full: g.mode === 'title' || g.director.isFull(),
-      glitch: Math.max(g.glitch > 0.12 ? g.glitch : 0, sh > 0.25 ? sh : 0), seed: g.glitchSeed + (sh > 0.25 ? Math.floor(g.time * 18) : 0),
+      glitch: still ? 0 : (g.director.active ? 0.35 : 0.5) * Math.max(g.glitch > 0.12 ? g.glitch : 0, sh > 0.25 ? sh : 0),   // snow: half of what it used to be, less again while reading seed: g.glitchSeed + (sh > 0.25 ? Math.floor(g.time * 18) : 0),
       sat: g.crt.sat, gun: g.crt.gun, tint: g.crt.tint, power: g.mode === 'title' ? [1, 1] : g.crt.power, curve: 0.07,
     });
   } else if (g.crt.power[1] > 0 || g.mode === 'title') fallback.drawImage(scene, 0, 0, view.width, view.height);
