@@ -24,7 +24,8 @@ export class PostPunkSynth {
     this.ctx = null;
     this.mood = 'silent';
     this.vol = { master: 0.85, music: 0.85, sfx: 0.9 };   // user volumes, 0..1
-    this.pick = 'auto';        // music choice: 'auto' follows the story, or 'war' | 'truth' | 'peace' | 'off' | 'file'
+    this.scene = null;         // what is on screen right now ('talk' | 'tense' | 'drift' | 'boss'), set every frame by the game
+    this.pick = 'auto';        // music choice: 'auto' follows the story, or 'war' | 'boss' | 'talk' | 'tense' | 'drift' | 'truth' | 'peace' | 'off' | 'file'
     this._volDirty = true;
     this.custom = null;
     this.bpm = 148;
@@ -50,7 +51,7 @@ export class PostPunkSynth {
     const tape = C.createDelay(0.1); tape.delayTime.value = 0.03;
     this._lfo(0.55, 0.0017, tape.delayTime);
     this._lfo(6.3, 0.00028, tape.delayTime);
-    const tapeLP = C.createBiquadFilter(); tapeLP.type = 'lowpass'; tapeLP.frequency.value = 7200;
+    const tapeLP = this.tapeLP = C.createBiquadFilter(); tapeLP.type = 'lowpass'; tapeLP.frequency.value = 7200;
     this.music.connect(tape); tape.connect(tapeLP); tapeLP.connect(this.master);
     this.sfx = C.createGain(); this.sfx.gain.value = 0.9; this.sfx.connect(this.master);
 
@@ -108,16 +109,29 @@ export class PostPunkSynth {
 
   setMood(m) { this.mood = m; }
   // the mood actually sounding: the player's pick overrides the story's
-  eff() { return this.pick === 'auto' ? this.mood : (this.pick === 'off' || this.pick === 'file') ? 'silent' : this.pick; }
+  // On 'auto' the story sets the broad mood; while that mood is the fighting one, what is actually
+  // on screen refines it: quiet for the bus talk, a heartbeat for a vote, drifting for salvage, harder for a boss.
+  eff() { return this.pick === 'auto' ? (this.mood === 'war' && this.scene ? this.scene : this.mood) : (this.pick === 'off' || this.pick === 'file') ? 'silent' : this.pick; }
   setVol(kind, v) { this.vol[kind] = Math.max(0, Math.min(1, v)); this._volDirty = true; }
   // choose what plays; anything but 'file' stops a loaded track
   setPick(p) {
     this.pick = p;
     if (p !== 'file' && this.custom) { try { this.custom.stop(); } catch (e) { /* already stopped */ } this.custom = null; }
   }
+  // Called every frame. Besides the user's volumes this gives each kind of scene its own room: on the
+  // bus the music is heard from down the corridor (duller, quieter), a vote closes the door further,
+  // and going back to the cockpit opens it up again. The change glides over about a second, which is
+  // also what joins one piece to the next.
   applyVol() {
-    if (!this.ctx || !this._volDirty) return;
-    this.master.gain.value = this.vol.master; this.music.gain.value = this.vol.music; this.sfx.gain.value = this.vol.sfx; this._volDirty = false;
+    if (!this.ctx) return;
+    const m = this.eff(), room = m === 'talk' ? [2600, 0.72] : m === 'tense' ? [1900, 0.8] : m === 'drift' ? [4200, 0.9] : [7200, 1];
+    if (this._room !== m || this._volDirty) {
+      const t = this.ctx.currentTime;
+      this.tapeLP.frequency.setTargetAtTime(room[0], t, 0.35); this.music.gain.setTargetAtTime(this.vol.music * room[1], t, 0.35);
+      this._room = m;
+    }
+    if (!this._volDirty) return;
+    this.master.gain.value = this.vol.master; this.sfx.gain.value = this.vol.sfx; this._volDirty = false;
   }
 
   // ---------- sequencer ----------
@@ -141,6 +155,35 @@ export class PostPunkSynth {
       if (st % 2 === 0) this._hat(t, st % 4 === 2);
       if (st % 2 === 0) { this._bass(t, ch.r + BASS[st / 2], sd * 1.9, 0.5); this._arp(t, ch.t[ARP[st / 2]] , 0.11); }
       if (bar >= 4) for (const [ls, m, len] of LEAD[bar % 4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
+    } else if (mood === 'boss') {
+      // the same song with its foot down: four on the floor, sixteenth hats, octave bass, the lead never rests
+      if (st % 4 === 0) this._kick(t);
+      if (st === 4 || st === 12) this._snare(t);
+      this._hat(t, st % 4 === 2, st % 2 ? 0.05 : undefined);
+      this._bass(t, ch.r + (st % 2 ? 12 : 0) + (st === 14 ? 7 : 0), sd * 0.95, 0.4);
+      if (st % 2 === 0) this._arp(t, ch.t[ARP[st / 2]] + (bar >= 4 ? 12 : 0), 0.1);
+      for (const [ls, m, len] of LEAD[bar % 4]) if (ls === st) this._lead(t, m + (bar % 8 >= 6 ? 12 : 0), len * sd, 0.1);
+    } else if (mood === 'talk') {
+      // the watch room: no drums. A warm pad, a soft bass note per bar, a few unhurried keys, and
+      // every other four bars a bell picks out a tune over the top.
+      const cp = CHORDS.peace[bar % 4];
+      if (st === 0) { this._pad(t, cp.t, sd * 16, 0.042); this._bass(t, cp.r + 12, sd * 9, 0.15); }
+      const kp = bar % 2 ? [[0, 2], [6, 1], [10, 0], [14, 1]] : [[0, 0], [4, 1], [8, 2], [12, 1]];
+      for (const [ks, ki] of kp) if (ks === st) this._keys(t, cp.t[ki], 0.085);
+      if (st === 4 || st === 12) this._hat(t, false, 0.022);
+      if (bar >= 4) for (const [bs, bi] of [[2, 2], [8, 0], [11, 1]]) if (bs === st && (bar + bs) % 3 !== 0) this._bell(t, cp.t[bi] + 12, 0.05);
+    } else if (mood === 'tense') {
+      // a vote: a held low note, a slow heartbeat, and two notes a semitone apart that will not resolve
+      if (st === 0) { this._bass(t, ch.r, sd * 15, 0.3); this._pad(t, [ch.t[0], ch.t[0] + 7], sd * 16, 0.03); }
+      if (st % 8 === 0) this._kick(t, 0.36); if (st % 8 === 3) this._kick(t, 0.2);
+      if (st % 4 === 2) this._hat(t, false, 0.028);
+      if (st === 4) this._keys(t, ch.t[0] + 12, 0.06); if (st === 12) this._keys(t, ch.t[0] + (bar % 2 ? 13 : 10), 0.05);
+    } else if (mood === 'drift') {
+      // salvage: nothing keeps time. A slow swell every two bars and bells falling where they like.
+      const cd = CHORDS.war[(bar >> 1) % 4];
+      if (st === 0 && bar % 2 === 0) { this._pad(t, cd.t, sd * 32, 0.055); this._bass(t, cd.r, sd * 30, 0.2); }
+      if ((s * 7 + bar * 5) % 13 === 0) this._bell(t, cd.t[(s >> 2) % 3] + (s % 3 === 0 ? 12 : 0), 0.07);
+      if (st === 8 && bar % 4 === 3) this._keys(t, cd.t[1] - 12, 0.07);
     } else if (mood === 'truth') {
       if (st === 0) { this._bass(t, ch.r, sd * 15, 0.42); this._pad(t, ch.t, sd * 16, 0.05); }
       if (st % 4 === 0) this._arp(t, ch.t[ARP[st / 4]], 0.08);
@@ -190,7 +233,22 @@ export class PostPunkSynth {
     g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
     o.connect(g); g.connect(this.music); o.start(t); o.stop(t + 0.12);
   }
-  _hat(t, open) { this._noise(t, open ? 0.12 : 0.035, 'highpass', 7600, 0.5, open ? 0.13 : 0.09); }
+  _hat(t, open, vol) { this._noise(t, open ? 0.12 : 0.035, 'highpass', 7600, 0.5, vol ?? (open ? 0.13 : 0.09)); }
+  // soft electric-piano note: a triangle with a quiet octave, rounded off, into the hall
+  _keys(t, m, vol) {
+    const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();
+    f.type = 'lowpass'; f.frequency.setValueAtTime(2200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.6);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    for (const [type, mul, lv] of [['triangle', 1, 1], ['sine', 2, 0.3]]) { const o = C.createOscillator(), og = C.createGain(); o.type = type; o.frequency.value = mtof(m) * mul; og.gain.value = lv; o.connect(og); og.connect(f); o.start(t); o.stop(t + 1.4); }
+    f.connect(g); g.connect(this.music); g.connect(this.rev);
+  }
+  // a small bell: a sine and an inharmonic partial, long tail, through the chorus and the echo
+  _bell(t, m, vol) {
+    const C = this.ctx, g = C.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+    for (const [mul, lv] of [[1, 1], [2.76, 0.28], [5.4, 0.1]]) { const o = C.createOscillator(), og = C.createGain(); o.type = 'sine'; o.frequency.value = mtof(m) * mul; og.gain.value = lv; o.connect(og); og.connect(g); o.start(t); o.stop(t + 2.3); }
+    g.connect(this.leadIn);
+  }
   _arp(t, m, vol) {
     const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();
     f.type = 'lowpass'; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.3);

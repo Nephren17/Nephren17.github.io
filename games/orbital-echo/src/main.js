@@ -305,7 +305,7 @@ const hexRgb = (h) => rgbCache[h] || (rgbCache[h] = [1, 3, 5].map((i) => parseIn
 // ---------- pause menu: sound settings ----------
 // Rows: three volumes and the music choice. ↑/↓ pick a row, ←/→ change it, Enter on the last row
 // opens a file dialog for your own track. The music keeps playing while paused so you can hear it.
-const TRACKS = [['auto', '跟随剧情'], ['war', '战斗'], ['truth', '真相'], ['peace', '安眠'], ['off', '关闭音乐'], ['file', '自己的文件']];
+const TRACKS = [['auto', '跟随剧情'], ['war', '战斗'], ['boss', '追击'], ['talk', '值班室'], ['tense', '表决'], ['drift', '漂流'], ['truth', '真相'], ['peace', '安眠'], ['off', '关闭音乐'], ['file', '自己的文件']];
 const MENU = [['diff', '难度'], ['master', '总音量'], ['music', '音乐音量'], ['sfx', '音效音量'], ['track', '音乐'], ['load', '载入自己的音乐文件…']];
 const menu = { row: 0, rects: [] };
 const picker = document.createElement('input');
@@ -338,7 +338,9 @@ function menuKey(code) {
   else if (code === 'Enter' || code === 'Space') menuAdjust(menu.row, MENU[menu.row][0] === 'load' ? 1 : 1);
 }
 function menuClick() {
-  for (const r of menu.rects) if (g.mx >= r.x && g.mx <= r.x + r.w && g.my >= r.y && g.my <= r.y + r.h) { menu.row = r.row; if (r.d) menuAdjust(r.row, r.d); return; }
+  // the menu sits on one bent tube: bend the mouse the same way before testing the rows
+  const qx = g.mx / W * 2 - 1, qy = g.my / H * 2 - 1, bf = (1 + 0.07 * (qx * qx + qy * qy)) / 1.07, mx = (qx * bf * 0.5 + 0.5) * W, my = (qy * bf * 0.5 + 0.5) * H;
+  for (const r of menu.rects) if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) { menu.row = r.row; if (r.d) menuAdjust(r.row, r.d); return; }
 }
 function drawPause(c) {
   const pw = 1100, ph = 720, px = (W - pw) / 2, py = (H - ph) / 2, CRM = '#e9dcc0', K = '#0b0706', RDC = '#d8321c';
@@ -391,6 +393,11 @@ function frame(now) {
   const rdt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)), dt = g.paused ? 0 : rdt; last = now;   // paused: time simply stops
   g.time += dt;
   g.audio.applyVol();
+  { // tell the music what is on screen: bus talk is quiet, a vote has a heartbeat, salvage drifts, a boss pushes
+    const d = g.director, sc = d.active && d.sc, w = g.world;
+    g.audio.scene = g.mode !== 'play' ? null : sc ? (d.name === 'bus' || d.name === 'vn' || d.name === 'handoff' ? (sc.voting && sc.voting() ? 'tense' : 'talk') : null)
+      : w.box ? 'drift' : w.ents.some((e) => e.kind === 'boss') ? 'boss' : null;
+  }
   g.lv = g.audio.update(dt);
   { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
   // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
@@ -425,7 +432,7 @@ function frame(now) {
     crt.render(scene, {
       time: g.time, conv: 0, bleed: 0, tear: tr, tearY: g.tearY, jitter: 0,
       flicker: (Math.random() - 0.5) * 0.01 + hit * 0.02, decay: g.paused ? 0 : Math.pow(0.3, rdt * 60), noise: 0.009 + sh * 0.025,
-      gcol: hexRgb(g.th.fg), full: g.mode === 'title' || g.director.isFull(),
+      gcol: hexRgb(g.th.fg), full: g.paused || g.mode === 'title' || g.director.isFull(),   // paused: the menu is one picture on one tube, not cut up by the cockpit's separate screens
       glitch: still ? 0 : (g.director.active ? 0.35 : 0.5) * Math.max(g.glitch > 0.12 ? g.glitch : 0, sh > 0.25 ? sh : 0),   // snow: half of what it used to be, less again while reading seed: g.glitchSeed + (sh > 0.25 ? Math.floor(g.time * 18) : 0),
       sat: g.crt.sat, gun: g.crt.gun, tint: g.crt.tint, power: g.mode === 'title' ? [1, 1] : g.crt.power, curve: 0.07,
     });
