@@ -225,7 +225,7 @@ export function busScene(g, p, dir) {
   const msgs = [];
   const face = { zarya: 'CALM', mira: 'CALM', vesper: 'CALM' };
   const board = g.board || (g.board = { date: g.dateParts().join('/'), shift: '', title: '', tasks: [], notes: [], t: -9 });
-  let now = 0, cur = null, vote = null, portrait = 'zarya', hits = [], started = false, fxLine = null, fxT = 0, pic = null, picT = 0, picN = 0;
+  let now = 0, cur = null, vote = null, portrait = 'zarya', hits = [], started = false, fxLine = null, fxT = 0, pic = null, picT = 0, picN = 0, scroll = 0, maxScroll = 0, grab = null, boardH = 400;
   g.votes = g.votes || {};
 
   const sc = {
@@ -241,11 +241,18 @@ export function busScene(g, p, dir) {
         for (const r of cur.pending) if (!r.shown && now - cur.doneAt > r.at) { r.shown = true; addReact(cur, r.who, r.e); }
         const over = hits.some((h) => (h.kind === 'emoji') && inside(h)), open = msgs.some((m) => m.open);
         const hold = B_HOLD + cur.pending.length * 0.5 + (cur.o.demo ? 6 : 0) + (cur.tkLines ? 1 : 0);
-        if (!over && !open && now - cur.doneAt > hold) next();
+        if (scroll > 0 || grab) cur.doneAt = Math.max(cur.doneAt, now - hold + 1.5);        // reading back: nothing moves on under you
+        else if (!over && !open && now - cur.doneAt > hold) next();
       }
     },
+    // Scroll back through what has been said: the wheel, or hold the button on the stream and drag.
+    wheel(dy) { if (vote) return; scroll = clamp(scroll - Math.sign(dy) * 130, 0, maxScroll); },
+    press() { grab = { y: g.my, s: scroll, moved: false }; },
+    move() { if (!grab || vote) return; const d = g.my - grab.y; if (Math.abs(d) > 8) grab.moved = true; if (grab.moved) scroll = clamp(grab.s + d, 0, maxScroll); },
+    release() { const gr = grab; grab = null; if (gr && !gr.moved) sc.advance(true); },
     advance(click) {
       if (!started) return;
+      if (scroll > 0 && !vote) { scroll = 0; return; }          // first click or ENTER: back to the newest line
       if (click) for (const h of hits) if (inside(h)) { if (h.fn() !== false) return; }
       if (vote) return;
       if (!cur) return;
@@ -296,7 +303,7 @@ export function busScene(g, p, dir) {
       if (Array.isArray(o.think)) { m.tkLines = o.think; m.tkDur = o.think.join('').length / T_CPS + 0.7; m.tkSec = o.thinkSec || Math.max(2, Math.round(m.tkDur * 1.6)); }
       else { m.tkDur = Math.min(2.6, o.think); m.tkSec = o.think; }
     }
-    msgs.push(m); cur = m; if (msgs.length > 14) msgs.shift();
+    msgs.push(m); cur = m; scroll = 0; if (msgs.length > 400) msgs.shift();
     if (cast[0]) portrait = cast[0];
     if (m.phase === 'say') speak(m); else g.audio.tick();
   }
@@ -421,17 +428,22 @@ export function busScene(g, p, dir) {
     c.globalAlpha = 1;
   }
   function drawBoard(c, t) {
-    const x = BX, y = 96, h = 400, fl = clamp(1 - (now - board.t) * 1.5);
+    const x = BX, y = 96, fl = clamp(1 - (now - board.t) * 1.5);
+    // lay it out first: every line is wrapped to the board, and the board is as tall as what is on it
+    const rows = [];
+    c.font = `700 28px ${FONT.gost}`; wrap(c, board.title ? '▶ ' + board.title : '—', BW - 32).forEach((s2, i) => rows.push([s2, 28, '#fff1d6', '700', 16, i ? 34 : 40]));
+    c.font = `500 24px ${FONT.gost}`;
+    for (const [done, txt] of board.tasks) wrap(c, (done ? '☑ ' : '☐ ') + txt, BW - 60).forEach((s2, i) => rows.push([s2, 24, done ? 'rgba(233,220,192,0.45)' : CR, '500', i ? 62 : 30, i ? 30 : (rows.length && rows[rows.length - 1][1] === 28 ? 40 : 36)]));
+    const notes = board.notes.slice(-6), nf = notes.length > 4 ? 18 : 20; c.font = `500 ${nf}px ${FONT.gost}`;
+    notes.forEach((n) => wrap(c, '备注：' + n, BW - 40).forEach((s2, i) => rows.push([s2, nf, 'rgba(255,200,120,0.75)', '500', i ? 20 + nf * 3 : 20, i ? nf + 6 : nf + 12])));
+    const h = Math.max(400, 96 + rows.reduce((a, r) => a + r[5], 0) + 18); boardH = h;
     c.fillStyle = 'rgba(11,7,6,0.9)'; c.fillRect(x, y, BW, h); c.strokeStyle = AM; c.lineWidth = 3; c.strokeRect(x, y, BW, h);
     c.fillStyle = AM; c.fillRect(x, y, BW, 46);
     T(c, '任务板 · ОБЩАЯ ШИНА', x + 16, y + 32, 22, K, 'left', FONT.gost, '700');
     T(c, board.date, x + BW - 16, y + 33, 26, K, 'right', FONT.mono);
     if (board.shift) T(c, board.shift, x + 16, y + 78, 18, 'rgba(233,220,192,0.55)', 'left', FONT.mono);
-    T(c, board.title ? '▶ ' + board.title : '—', x + 16, y + 116, 28, '#fff1d6', 'left', FONT.gost, '700');
-    let yy = y + 156;
-    for (const [done, txt] of board.tasks) { T(c, (done ? '☑ ' : '☐ ') + txt, x + 30, yy, 24, done ? 'rgba(233,220,192,0.45)' : CR, 'left', FONT.gost, '500'); yy += 36; }
-    yy += 6; c.font = `20px ${FONT.gost}`;
-    for (const n of board.notes.slice(-4)) for (const s of wrap(c, '备注：' + n, BW - 40)) { T(c, s, x + 20, yy, 20, 'rgba(255,200,120,0.75)', 'left', FONT.gost, '500'); yy += 28; }
+    let yy = y + 76;
+    for (const [s2, size, col, wt, dx, dy] of rows) { yy += dy; T(c, s2, x + dx, yy, size, col, 'left', FONT.gost, wt); }
     if (fl > 0) { c.fillStyle = `rgba(255,200,120,${0.25 * fl})`; c.fillRect(x, y, BW, h); }
   }
   // ---- MAGI · Multi-Agent Generalized Intelligence ----
@@ -575,7 +587,7 @@ export function busScene(g, p, dir) {
       T(c, e, r.x + r.w / 2, r.y + 41, 34, m ? AM : 'rgba(233,220,192,0.2)', 'center', SYM);
       if (m) hits.push({ kind: 'emoji', ...r, fn: () => playerReact(e) });
     });
-    T(c, '点击 / ENTER 继续 · ESC 跳过', SX + SW - 18, top + 46, 18, 'rgba(233,220,192,0.45)', 'right', FONT.mono);
+    T(c, '点击 / ENTER 继续 · 滚轮或拖动回看 · ESC 跳过', SX + SW - 18, top + 46, 18, 'rgba(233,220,192,0.45)', 'right', FONT.mono);
   }
   function draw(c, t) {
     hits = [];
@@ -587,20 +599,27 @@ export function busScene(g, p, dir) {
     c.globalAlpha = 0.04; T(c, p.title || '', W - ((t * 40) % (W + 2600)) + 300, 600, 520, CR); c.globalAlpha = 1;
     // right column: the task board, and whoever has the floor
     c.globalAlpha = intro; drawBoard(c, t);
-    const ps = 500, py = 520;
+    const py = Math.max(520, 96 + boardH + 24), ps = Math.min(500, 1020 - py);
     drawAvatar(c, { who: portrait, state: face[portrait], t: g.time, x: BX + (BW - ps) / 2, y: py + Math.sin(t * 2) * 4, w: ps, h: ps, mat: 1 });
-    if (cur && !cur.cast[0]) { c.fillStyle = 'rgba(11,7,6,0.55)'; c.fillRect(BX, py - 10, BW, ps + 20); }
+    if (cur && !cur.cast[0]) { c.fillStyle = 'rgba(11,7,6,0.55)'; c.fillRect(BX + (BW - ps) / 2 - 10, py - 10, ps + 20, ps + 20); }
     c.globalAlpha = 1;
     // the stream, newest at the bottom
-    const demo = cur && cur.o.demo, barTop = H - 150, bot = barTop - 10, top = demo || pic ? 636 : 84;
+    const back = scroll > 0 && !vote, demo = !back && cur && cur.o.demo, barTop = H - 150, bot = barTop - 10, top = demo || (pic && !back) ? 636 : 84;
     c.save(); c.beginPath(); c.rect(0, top, BX - 20, bot - top); c.clip();
-    let y = bot;
-    for (let i = msgs.length - 1; i >= 0 && y > top - 40; i--) { const m = msgs[i]; layout(c, m); y -= m.h; drawMsg(c, m, y, t); }
+    let y = bot + (back ? scroll : 0), total = 0;
+    for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.h === undefined || y > top - 40) layout(c, m); y -= m.h; total += m.h; if (y < bot && y + m.h > top - 40) drawMsg(c, m, y, t); }
     c.restore();
+    maxScroll = Math.max(0, total - (bot - 84) + 30); if (scroll > maxScroll) scroll = maxScroll;
+    if (back) {
+      const tr = bot - 84, th2 = Math.max(40, tr * tr / (total + 1)), ty = 84 + (tr - th2) * (1 - scroll / Math.max(1, maxScroll));
+      c.fillStyle = 'rgba(233,220,192,0.12)'; c.fillRect(BX - 34, 84, 6, tr); c.fillStyle = AM; c.fillRect(BX - 34, ty, 6, th2);
+      c.fillStyle = 'rgba(11,7,6,0.92)'; c.fillRect(SX + SW / 2 - 230, bot - 50, 460, 40); c.strokeStyle = AM; c.lineWidth = 2; c.strokeRect(SX + SW / 2 - 230, bot - 50, 460, 40);
+      T(c, '▼ 回看中 · 点击或 ENTER 回到最新', SX + SW / 2, bot - 23, 20, AM, 'center', FONT.gost, '600');
+    }
     if (y < top) { const gr = c.createLinearGradient(0, top, 0, top + 60); gr.addColorStop(0, K); gr.addColorStop(1, 'rgba(11,7,6,0)'); c.fillStyle = gr; c.fillRect(0, top, BX - 20, 60); }
     if (demo) { const big = demo === 'blueprint'; drawDemo(c, demo, now - cur.t0, SX + (SW - (big ? 1040 : 860)) / 2, 90, big ? 1040 : 860, 510); }
-    if (pic && !demo && !vote) drawPhoto(c, pic, now - picT, SX + (SW - 884) / 2, 90);
-    if (fo.card && cur === fxLine) {
+    if (pic && !demo && !vote && !back) drawPhoto(c, pic, now - picT, SX + (SW - 884) / 2, 90);
+    if (fo.card && cur === fxLine && !back) {
       const k = ft * 4, s2 = 0.62 * (1 + (1 - eo(k)) * 1.8);
       c.save(); c.translate(SX + SW / 2, 230); c.scale(s2, s2); c.globalAlpha = clamp(k * 2);
       c.font = `230px ${IMP}`; const bw = Math.max(700, c.measureText(fo.card.big).width + 120);

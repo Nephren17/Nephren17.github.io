@@ -279,12 +279,12 @@ addEventListener('keydown', (e) => {
   if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 let wheelT = 0;
-addEventListener('wheel', (e) => { if (performance.now() - wheelT < 180) return; wheelT = performance.now(); nudgeThr(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: true });
+addEventListener('wheel', (e) => { if (g.director.active && g.director.sc.vn) { if (g.director.sc.wheel && !g.paused) g.director.sc.wheel(e.deltaY); return; } if (performance.now() - wheelT < 180) return; wheelT = performance.now(); nudgeThr(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: true });
 // CTRL+W closes a browser tab and a page cannot stop that; at least ask before the game is thrown away.
 addEventListener('beforeunload', (e) => { if (g.mode === 'play' || g.mode === 'boot' || g.mode === 'dead') { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('keyup', (e) => { g.keys[e.code] = false; });
 addEventListener('blur', () => { g.keys = {}; });
-addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); g.mseen = g.time; });
+addEventListener('mousemove', (e) => { [g.mx, g.my] = toScene(e); g.mseen = g.time; if (g.director.active && g.director.sc.move) g.director.sc.move(); });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => {
   [g.mx, g.my] = toScene(e); g.mseen = g.clickT = g.time;
@@ -296,12 +296,13 @@ addEventListener('mousedown', (e) => {
     { const r = g.cleared && g.freeRect; if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return start(true); }
     return start();
   }
-  if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(true); return; }
+  if (g.director.active && g.director.sc.vn) { if (e.button === 0) { if (g.director.sc.press) g.director.sc.press(); else g.director.advance(true); } return; }
   if (!canAct() || !inMain()) return;
   if (e.button === 0) g.world.fire(g.mx, g.my);
   else if (e.button === 2) g.drag = { x0: g.mx, y0: g.my };
 });
 addEventListener('mouseup', (e) => {
+  if (e.button === 0 && g.director.active && g.director.sc.release && !g.paused) g.director.sc.release();
   if (e.button !== 2 || !g.drag) return;
   g.drag = null;
 });
@@ -424,7 +425,7 @@ function frame(now) {
   g.lv = g.audio.update(dt);
   { const sy2 = 0.5 + 0.22 * Math.sin(g.time * N_ORB), sl = Math.hypot(0.5, sy2, 0.62); g.sun = [0.5 / sl, sy2 / sl, 0.62 / sl]; }   // sun direction in the local orbital frame
   // bass hit -> a burst of dropout lines / dead blocks / snow (the picture itself stays sharp)
-  if (g.lv.newHit && g.mode !== 'title' && !g.paused) { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
+  if (g.lv.newHit && g.mode !== 'title' && !g.paused && !(g.director.active && g.director.sc.vn)) { g.glitch = 0.55 + Math.random() * 0.45; g.glitchSeed = Math.random() * 100; }
   g.glitch *= Math.exp(-dt * 11);
   g.director.update(dt);
   // fly through the debris field

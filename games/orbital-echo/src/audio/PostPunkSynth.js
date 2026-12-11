@@ -5,19 +5,46 @@
 
 const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 
-// E minor: i – VI – III – VII
-const CHORDS = {
-  war:   [{ r: 40, t: [64, 67, 71] }, { r: 36, t: [64, 67, 72] }, { r: 43, t: [62, 67, 71] }, { r: 38, t: [62, 66, 69] }],
-  peace: [{ r: 43, t: [62, 67, 71] }, { r: 38, t: [62, 66, 69] }, { r: 40, t: [64, 67, 71] }, { r: 36, t: [64, 67, 72] }],
+// ---- the songbook ----
+// Every mood has its own pieces, in their own keys and with their own tunes; a mood that has more than one
+// moves on to the next every sixteen bars and every time it comes back. Everything shares one tempo and one
+// bar line, and a change of mood waits for the next bar, so nothing ever comes in off the beat.
+// chord: r = bass root, t = the three notes the guitar picks. lead: per bar, [step, note, length in steps].
+const C_ = (r, ...t) => ({ r, t });
+const EM = C_(40, 64, 67, 71), CM = C_(36, 64, 67, 72), GM = C_(43, 62, 67, 71), DM = C_(38, 62, 66, 69);
+const AMI = C_(45, 64, 69, 72), FM = C_(41, 65, 69, 72), DMI = C_(38, 62, 65, 69), BB = C_(34, 62, 65, 70), GMI = C_(43, 62, 67, 70), AM_ = C_(45, 61, 64, 69);
+const BAND = {
+  war: [
+    { // «Вахта» — E minor, i–VI–III–VII, the driving one
+      ch: [EM, CM, GM, DM], kick: [0, 8], kick2: [10], snare: [4, 12], bass: [0, 0, 0, 12, 0, 0, 7, 5], arp: [0, 1, 2, 1, 0, 2, 1, 2],
+      lead: [[[0, 71, 3], [3, 67, 3], [6, 64, 2], [8, 66, 2], [10, 67, 4], [14, 66, 2]], [[0, 64, 3], [3, 67, 3], [6, 72, 4], [10, 71, 2], [12, 67, 4]], [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 4], [14, 69, 2]], [[0, 66, 4], [4, 69, 4], [8, 74, 3], [11, 72, 3], [14, 69, 2]]],
+    },
+    { // «Орбита» — A minor, i–v–VI–VII, octave bass, long notes on top
+      ch: [AMI, EM, FM, GM], kick: [0, 6, 8], kick2: [14], snare: [4, 12], bass: [0, 12, 0, 12, 0, 12, 0, 7], arp: [2, 1, 0, 1, 2, 1, 0, 1],
+      lead: [[[0, 76, 4], [4, 72, 2], [6, 69, 2], [8, 72, 4], [12, 71, 4]], [[0, 71, 6], [6, 67, 2], [8, 64, 4], [12, 67, 4]], [[0, 69, 4], [4, 72, 4], [8, 77, 6], [14, 76, 2]], [[0, 74, 6], [6, 71, 2], [8, 74, 4], [12, 71, 4]]],
+    },
+    { // «Холодный фронт» — D minor with the raised seventh, i–VI–iv–V, a motorik kick
+      ch: [DMI, BB, GMI, AM_], kick: [0, 3, 8, 11], kick2: [], snare: [4, 12], bass: [0, 0, 7, 0, 0, 0, 7, 12], arp: [0, 2, 1, 2, 0, 2, 1, 2],
+      lead: [[[0, 74, 3], [3, 77, 3], [6, 76, 2], [8, 74, 4], [12, 69, 4]], [[0, 70, 3], [3, 74, 3], [6, 77, 2], [8, 74, 8]], [[0, 79, 3], [3, 77, 3], [6, 74, 2], [8, 70, 4], [12, 74, 4]], [[0, 73, 4], [4, 76, 4], [8, 81, 3], [11, 79, 3], [14, 76, 2]]],
+    },
+  ],
+  boss: [
+    { // «Перехват» — E phrygian, the semitone above the root does the threatening
+      ch: [EM, EM, FM, DM],
+      lead: [[[0, 76, 2], [2, 79, 2], [4, 76, 2], [6, 77, 2], [8, 76, 4], [12, 71, 4]], [[0, 76, 2], [2, 79, 2], [4, 83, 4], [8, 81, 2], [10, 79, 2], [12, 76, 4]], [[0, 77, 2], [2, 81, 2], [4, 84, 4], [8, 81, 4], [12, 77, 4]], [[0, 74, 2], [2, 78, 2], [4, 81, 4], [8, 78, 2], [10, 74, 2], [12, 71, 4]]],
+    },
+    { // «Вахта», with its foot down
+      ch: [EM, CM, GM, DM],
+      lead: [[[0, 71, 3], [3, 67, 3], [6, 64, 2], [8, 66, 2], [10, 67, 4], [14, 66, 2]], [[0, 64, 3], [3, 67, 3], [6, 72, 4], [10, 71, 2], [12, 67, 4]], [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 4], [14, 69, 2]], [[0, 66, 4], [4, 69, 4], [8, 74, 3], [11, 72, 3], [14, 69, 2]]],
+    },
+  ],
 };
-const BASS = [0, 0, 0, 12, 0, 0, 7, 5];
-const ARP = [0, 1, 2, 1, 0, 2, 1, 2];
-const LEAD = [
-  [[0, 71, 3], [3, 67, 3], [6, 64, 2], [8, 66, 2], [10, 67, 4], [14, 66, 2]],
-  [[0, 64, 3], [3, 67, 3], [6, 72, 4], [10, 71, 2], [12, 67, 4]],
-  [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 4], [14, 69, 2]],
-  [[0, 66, 4], [4, 69, 4], [8, 74, 3], [11, 72, 3], [14, 69, 2]],
+const ROOM = [
+  { ch: [GM, DM, EM, CM], keys: [[0, 0], [4, 1], [8, 2], [12, 1]], bell: [[2, 2], [8, 0], [12, 1]] },                          // «Чайник» — G major, four to the bar
+  { ch: [AMI, DMI, GM, CM], keys: [[0, 0], [3, 1], [6, 2], [8, 0], [11, 1], [14, 2]], bell: [[0, 1], [6, 2], [12, 0]] },       // «Шестой час» — vi–ii–V–I, a slow three-against-four
+  { ch: [EM, GM, AMI, DM], keys: [[0, 2], [4, 1], [8, 0], [10, 1], [12, 2]], bell: [[4, 0], [10, 2]] },                        // «Окно» — E minor, looking out
 ];
+const PEACE = [GM, DM, EM, CM], ARP = [0, 1, 2, 1, 0, 2, 1, 2];
 
 export class PostPunkSynth {
   constructor() {
@@ -138,58 +165,75 @@ export class PostPunkSynth {
   _sched() {
     const C = this.ctx;
     if (C.state !== 'running') return;
-    if (this._next < C.currentTime - 0.3) this._next = C.currentTime + 0.05;
-    while (this._next < C.currentTime + 0.16) {
-      if (!this.custom && this.eff() !== 'silent') this._playStep(this._step, this._next);
-      this._next += this.stepDur;
-      this._step = (this._step + 1) % 128;
+    // fell behind (a long frame, a hidden tab): drop the missed steps but stay on the grid, never bunch them up
+    while (this._next < C.currentTime + 0.02) { this._next += this.stepDur; this._step++; }
+    while (this._next < C.currentTime + 0.3) {
+      const want = this.custom ? 'silent' : this.eff();
+      if (want === 'silent') { this._m = 'silent'; }
+      else if (this._m === 'silent' || this._m === undefined) { this._enter(want); this._step = 0; }   // out of silence: start on a downbeat, now
+      else if (want !== this._m && this._step % 16 === 0) this._enter(want);                              // otherwise a change of piece waits for the bar line
+      if (this._m !== 'silent') {
+        if (this._step % 16 === 0 && this._bar > 0 && this._bar % 16 === 0) this._song[this._m] = (this._song[this._m] || 0) + 1;
+        this._playStep(this._step % 16, this._bar, this._next);
+        if (this._step % 16 === 15) this._bar++;
+      }
+      this._next += this.stepDur; this._step++;
     }
   }
+  _enter(m) {
+    const S = this._song || (this._song = {});
+    S[m] = S[m] === undefined ? 0 : S[m] + 1;        // coming back to a mood brings its next piece
+    this._m = m; this._bar = 0;
+  }
 
-  _playStep(s, t) {
-    const bar = Math.floor(s / 16) % 8, st = s % 16, sd = this.stepDur, mood = this.eff();
-    const ch = (mood === 'peace' ? CHORDS.peace : CHORDS.war)[bar % 4];
+  _playStep(st, bar, t) {
+    const sd = this.stepDur, mood = this._m, n = (this._song[mood] || 0), b4 = bar % 4, ph = bar % 8;
     if (mood === 'war') {
-      if (st === 0 || st === 8 || (st === 10 && bar % 2 === 1)) this._kick(t);
-      if (st === 4 || st === 12) this._snare(t);
-      if (st % 2 === 0) this._hat(t, st % 4 === 2);
-      if (st % 2 === 0) { this._bass(t, ch.r + BASS[st / 2], sd * 1.9, 0.5); this._arp(t, ch.t[ARP[st / 2]] , 0.11); }
-      if (bar >= 4) for (const [ls, m, len] of LEAD[bar % 4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
+      const S = BAND.war[n % BAND.war.length], ch = S.ch[b4];
+      if (S.kick.includes(st) || (bar % 2 === 1 && S.kick2.includes(st))) this._kick(t);
+      if (S.snare.includes(st)) this._snare(t);
+      if (st % 2 === 0) { this._hat(t, st % 4 === 2); this._bass(t, ch.r + S.bass[st / 2], sd * 1.9, 0.5); this._arp(t, ch.t[S.arp[st / 2]], 0.11); }
+      if (ph >= 4) for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
     } else if (mood === 'boss') {
-      // the same song with its foot down: four on the floor, sixteenth hats, octave bass, the lead never rests
+      // four on the floor, sixteenth hats, octave bass, and the lead never rests
+      const S = BAND.boss[n % BAND.boss.length], ch = S.ch[b4];
       if (st % 4 === 0) this._kick(t);
       if (st === 4 || st === 12) this._snare(t);
       this._hat(t, st % 4 === 2, st % 2 ? 0.05 : undefined);
       this._bass(t, ch.r + (st % 2 ? 12 : 0) + (st === 14 ? 7 : 0), sd * 0.95, 0.4);
-      if (st % 2 === 0) this._arp(t, ch.t[ARP[st / 2]] + (bar >= 4 ? 12 : 0), 0.1);
-      for (const [ls, m, len] of LEAD[bar % 4]) if (ls === st) this._lead(t, m + (bar % 8 >= 6 ? 12 : 0), len * sd, 0.1);
+      if (st % 2 === 0) this._arp(t, ch.t[ARP[st / 2]] + (ph >= 4 ? 12 : 0), 0.1);
+      for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
     } else if (mood === 'talk') {
-      // the watch room: no drums. A warm pad, a soft bass note per bar, a few unhurried keys, and
-      // every other four bars a bell picks out a tune over the top.
-      const cp = CHORDS.peace[bar % 4];
-      if (st === 0) { this._pad(t, cp.t, sd * 16, 0.042); this._bass(t, cp.r + 12, sd * 9, 0.15); }
-      const kp = bar % 2 ? [[0, 2], [6, 1], [10, 0], [14, 1]] : [[0, 0], [4, 1], [8, 2], [12, 1]];
-      for (const [ks, ki] of kp) if (ks === st) this._keys(t, cp.t[ki], 0.085);
+      // the watch room: no drums. A warm pad, one bass note a bar, unhurried keys in a pattern that does not change,
+      // and in the second half of each phrase a bell picks out a tune over the top.
+      const S = ROOM[n % ROOM.length], ch = S.ch[b4];
+      if (st === 0) { this._pad(t, ch.t, sd * 16, 0.042); this._bass(t, ch.r + 12, sd * 9, 0.15); }
+      for (const [ks, ki] of S.keys) if (ks === st) this._keys(t, ch.t[ki], 0.085);
       if (st === 4 || st === 12) this._hat(t, false, 0.022);
-      if (bar >= 4) for (const [bs, bi] of [[2, 2], [8, 0], [11, 1]]) if (bs === st && (bar + bs) % 3 !== 0) this._bell(t, cp.t[bi] + 12, 0.05);
+      if (ph >= 4) for (const [bs, bi] of S.bell) if (bs === st) this._bell(t, ch.t[bi] + 12, 0.05);
     } else if (mood === 'tense') {
       // a vote: a held low note, a slow heartbeat, and two notes a semitone apart that will not resolve
+      const ch = [EM, EM, FM, EM][b4];
       if (st === 0) { this._bass(t, ch.r, sd * 15, 0.3); this._pad(t, [ch.t[0], ch.t[0] + 7], sd * 16, 0.03); }
       if (st % 8 === 0) this._kick(t, 0.36); if (st % 8 === 3) this._kick(t, 0.2);
       if (st % 4 === 2) this._hat(t, false, 0.028);
       if (st === 4) this._keys(t, ch.t[0] + 12, 0.06); if (st === 12) this._keys(t, ch.t[0] + (bar % 2 ? 13 : 10), 0.05);
     } else if (mood === 'drift') {
-      // salvage: nothing keeps time. A slow swell every two bars and bells falling where they like.
-      const cd = CHORDS.war[(bar >> 1) % 4];
-      if (st === 0 && bar % 2 === 0) { this._pad(t, cd.t, sd * 32, 0.055); this._bass(t, cd.r, sd * 30, 0.2); }
-      if ((s * 7 + bar * 5) % 13 === 0) this._bell(t, cd.t[(s >> 2) % 3] + (s % 3 === 0 ? 12 : 0), 0.07);
-      if (st === 8 && bar % 4 === 3) this._keys(t, cd.t[1] - 12, 0.07);
+      // salvage: no drums, but it still keeps time. A slow swell every two bars, and bells answering each other
+      // in a two-bar figure: three falling, then two rising.
+      const ch = [DMI, BB, FM, CM][(bar >> 1) % 4];
+      if (st === 0 && bar % 2 === 0) { this._pad(t, ch.t, sd * 32, 0.055); this._bass(t, ch.r, sd * 30, 0.2); }
+      const fig = bar % 2 ? [[4, 0, 0], [12, 1, 0]] : [[0, 2, 12], [6, 1, 12], [12, 0, 12]];
+      for (const [bs, bi, up] of fig) if (bs === st) this._bell(t, ch.t[bi] + up, 0.07);
+      if (st === 8 && bar % 4 === 3) this._keys(t, ch.t[1] - 12, 0.07);
     } else if (mood === 'truth') {
+      const S = BAND.war[0], ch = S.ch[b4];
       if (st === 0) { this._bass(t, ch.r, sd * 15, 0.42); this._pad(t, ch.t, sd * 16, 0.05); }
       if (st % 4 === 0) this._arp(t, ch.t[ARP[st / 4]], 0.08);
       if (st === 8 && bar % 2 === 1) this._kick(t, 0.5);
-      if (bar >= 4) for (const [ls, m, len] of LEAD[bar % 4]) if (ls === st && ls % 6 === 0) this._lead(t, m, len * sd * 2, 0.06);
+      if (ph >= 4) for (const [ls, m, len] of S.lead[b4]) if (ls === st && ls % 6 === 0) this._lead(t, m, len * sd * 2, 0.06);
     } else if (mood === 'peace') {
+      const ch = PEACE[b4];
       if (st === 0) this._pad(t, ch.t, sd * 16, 0.07);
       if (st % 4 === 0) this._arp(t, ch.t[ARP[st / 4]] + (st === 12 ? 12 : 0), 0.1);
       if (st === 0) this._bass(t, ch.r + 12, sd * 14, 0.22);
