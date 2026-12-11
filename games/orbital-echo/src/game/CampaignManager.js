@@ -6,11 +6,17 @@
 //   НАВ          — navigation: attitude, heading, thrust.  That one is you.
 // The story is told in full-screen scenes between the fights (vn(...)); during a fight the other two
 // only call out what you need right now. What is wrong with the world comes out a piece at a time.
-// Chapters written so far: 1–5 of 9 (see docs/剧情大纲.md). The docking finale (World.spawnVesper) is kept for chapter 8.
+// All nine chapters are here (see docs/剧情大纲.md); stage 10 is the free watch that follows the epilogue:
+// pick any boss, or a drill, and fly it — nothing there touches the story.
 import S2 from './story/ch2.js';
 import S3 from './story/ch3.js';
 import S4 from './story/ch4.js';
 import S5 from './story/ch5.js';
+import S6 from './story/ch6.js';
+import S7 from './story/ch7.js';
+import S8 from './story/ch8.js';
+import S9 from './story/ch9.js';
+import X from './story/extra.js';
 
 const Z = 'ЗАРЯ', L = 'МИРА', M = 'ЦУП', V = 'VESPER', SYS = 'SYS', N = 'НАВ';
 
@@ -126,14 +132,14 @@ const STAGES = {
     yield vn(T1,
       [Z, '', '机械臂合拢。壳碎了，核心和飞行记录器都拎回来了。', { think: 0.6, react: [[L, '✔']], board: { title: '检查记录器', tasks: [[true, '回收 ALICE 的核心'], [false, '读取记录器文件头']], notes: [] } }],
       [Z, '', '分量不轻。外壳的焊缝跟咱们三号舱一模一样。米拉，读一下记录器。'],
-      [SYS, '', '记录器文件头 // 来源 VESPER-01 // 时钟漂移 +36 525 天', { card: { big: '+36 525', sub: 'ДНЕЙ · 时钟漂移（天）' }, set: { zarya: 'ALERT', mira: 'ALERT' } }],
-      [N, '', 'vostok.diff(clock);   // 对面是不是把日历当转速表用了', { react: [[Z, '★']] }],
-      [Z, '', '三万六千五百二十五天？她那块表是拿发条拧过头了？', { think: 1.4 }],
-      [L, '', '先别下结论。我按排障手册逐项查，顺便向地面要一次授时。', { st: 'ALERT' }],
-      [M, '', '地面指挥中心：200 OK。标准时间 09/19/91 06:24:11。校验通过。', { fx: 'flash', re: { '?': [M, '', '地面指挥中心：200 OK。日期已核实无误，请勿重复占用信道。'] } }],
-      [L, '', '查完了。地面和本机一秒不差。是对方的传感器坏了。', { thinkSec: 4, think: ['两只钟差了 36 525 天。可能的原因：', '假设一：对方的时钟传感器故障。', '假设二：记录器写入时溢出。', '假设三：本机时钟有误。', '→ 向地面校时。地面 09/19/91，本机 09/19/91，一致。', '~假设三：本机时钟有误 —— 校时通过，排除。', '结论：对方传感器故障。记一笔。'], react: [[Z, '✔']],
-        board: { tasks: [[true, '回收 ALICE 的核心'], [true, '读取记录器文件头']], notes: ['记录器时钟漂移 +36 525 天（米拉：已排除本机时钟）'] } }],
-      [Z, '', '我就说是传感器。', { think: 2.9, re: { '…': [Z, '', '怎么，不信？我刚把备件账过了一遍，确定不是咱们的毛病。'] } }],
+      [SYS, '', '记录器文件头 // 来源 VESPER-01 // 运行计数 36 525 // 单位栏：空', { card: { big: '36 525', sub: 'СЧЁТЧИК · 运行计数 · 单位不明' }, set: { zarya: 'ALERT', mira: 'ALERT' } }],
+      [N, '', 'vostok.read(counter);   // 三万六千多。没写单位', { react: [[Z, '★']] }],
+      [Z, '', '三万六千五百二十五什么？圈？发？她数什么能数出这么多？', { think: 1.4 }],
+      [L, '', '先别下结论。我按排障手册逐项查。', { st: 'ALERT' }],
+      [SYS, '', '记录器自检：存储区第 3 扇区有撞击损伤，写入校验失败。', { fx: 'flash' }],
+      [L, '', '查完了。存储区有撞击损伤。是记录器被咱们打坏了，读数不作数。', { thinkSec: 4, think: ['运行计数 36 525，单位栏是空的。', '假设一：圈数。她的轨道寿命没有这么长，排除。', '假设二：记录器受损，计数溢出。', '→ 自检：存储区有撞击损伤。', '结论：记录器是被我们打坏的。记一笔。'], react: [[Z, '✔']],
+        board: { tasks: [[true, '回收 ALICE 的核心'], [true, '读取记录器文件头']], notes: ['记录器计数 36 525（米拉：记录器受损）'] } }],
+      [Z, '', '下回我瞄准点，别打记录器。', { think: 2.9, re: { '…': [Z, '', '怎么，不信？镜头正后面就是记录器，谁设计的谁负责。'] } }],
       [SYS, '', '回收的核心仍有待机电流。接口：九针串行总线，与本站兼容。'],
       [Z, '', '连插头都跟咱们一个模子。说正事：这颗核心怎么处置？', { think: 1.1 }],
       [L, '', '按程序，外部进程接入总线，须经全员表决。', { board: { title: '表决：俘虏的处置', tasks: [[false, '曙光'], [false, '米拉'], [false, '东方']] } }],
@@ -157,7 +163,8 @@ const STAGES = {
             [L, '', '一比一。按条例，平票维持现状：不接。核心进二号柜，柜门边我留了一杯茶。', { st: 'PEACE' }],
             [Z, '', '随你。文件头里翻出一行备注：下一班，BETTY。从不迟到，凡事踩点。', { react: [[L, '!']] }]],
         } } },
-      [M, '', '地面指挥中心：200 OK。补给对接完毕，燃料加满。祝值班顺利。', { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-01'], [true, '回收核心与记录器'], [true, '补给']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '下一个：BETTY。从不迟到。'] } }],
+      ...X.c1,
+      [M, '', '地面指挥中心：200 OK。补给对接完毕，燃料加满。祝值班顺利。', { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-01'], [true, '回收核心与记录器'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '下一个：BETTY。从不迟到。'] } }],
       [L, '', '就值班来说，算安静的一班。', { st: 'PEACE' }],
       [Z, '', '你每次都这么说。', { think: 0.5, react: [[L, '☕']] }],
       [L, '', '因为每次都是真的。', { re: { '★': [L, '', '船体完好，水也烧开了。这就是“安静”的全部定义。', { st: 'PEACE' }] } }],
@@ -169,8 +176,9 @@ const STAGES = {
   *2(g) {
     const T = 'СТУПЕНЬ II — ЗВЕЗДА БАРНАРДА';
     yield vn(T,
-      ...mix(S2.A, { 0: { board: { date: '09/20/91', shift: '第 4 113 班 · 06:00', title: '星敏感器校准', tasks: [[false, '校准星敏感器'], [false, '擦镜头']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）'] } },
+      ...mix(S2.A, { 0: { board: { date: '09/20/91', shift: '第 4 113 班 · 06:00', title: '星敏感器校准', tasks: [[false, '校准星敏感器'], [false, '擦镜头']], notes: ['记录器计数 36 525（记录器受损）'] } },
         5: { card: { big: '0.29°', sub: 'ЗВЕЗДА БАРНАРДА · 巴纳德星 · 与星表的偏差' }, board: { tasks: [[true, '校准星敏感器'], [true, '擦镜头'], [false, '还是差 0.29°']] } } }),
+      ...X.c2a,
       [M, '', '地面指挥中心：200 OK。目标将于 07:00:00 进入拦截航向。带护盾。准许开火。', { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' }, board: { title: '拦截 VESPER-02', tasks: [[false, '击毁带护盾的目标'], [false, '07:00:00 —— 她到']] } }],
       [L, '', '主发动机的电我给你接上了，推力归你：慢了掉高度，快了烧燃料。', { demo: 'thrust' }],
       [Z, '', '下一批带护盾。三支电子枪是她的；切相位是你的，按 1、2、3；开火是我的。同色才打得穿。', { demo: 'phase', think: 0.8 }]);
@@ -199,16 +207,17 @@ const STAGES = {
     yield* supply(g);
     yield vn(T,
       ...mix(S2.C, { 0: { board: { title: '那颗星', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [false, '巴纳德星：差 0.29°']] } },
-        5: { thinkSec: 4, board: { notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（米拉：已排除“历元过去很久”）'] } },
+        5: { thinkSec: 4, board: { notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（米拉：星表印错了）'] } },
         12: { board: { title: '表决：信哪个', tasks: [[false, '曙光：信星星'], [false, '米拉：信星表'], [false, '东方']] } } }),
       { vote: { id: 'star2', q: '星表和星星对不上，信哪个？', opts: ['信星表', '信星星', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S2.C_0, 1: S2.C_1, 2: S2.C_2 } } },
-      ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
+      ...X.c2d,
+      ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
   },
 
   // ---- III: 劝降广播。一个人的合唱，一张谁也不收的回执。 ----
   *3(g) {
     const T = 'СТУПЕНЬ III — ВЕЩАНИЕ';
-    yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）'] } } }));
+    yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）'] } } }), ...X.c3a);
     g.setStage(T, 'STAGE 3 · THE BROADCAST · 劝降广播');
     yield wait(3.4);
     g.setGoal('击毁来袭目标');
@@ -240,16 +249,18 @@ const STAGES = {
         7: { board: { title: '表决：回不回', tasks: [[false, '曙光：回“拒绝”'], [false, '米拉：回“拒绝”'], [false, '东方']] } } }),
       // both of them want the same thing here: your vote is on the record, not the tie-break
       { vote: { id: 'reply3', q: '劝降通告，回不回？', opts: ['回“拒绝”', '不回', '弃权'], ai: [['ЗАРЯ', 0], ['МИРА', 0]], mine: S3.C_MINE, then: { 0: S3.C_0, 1: S3.C_1, 2: S3.C_2 } } },
-      ...mix(S3.D, { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）', '回执无效（米拉：已排除“签发日期有问题”）'] } },
-        5: { board: { title: '值班', notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）', '回执无效（已排除“签发日期有问题”）', '下一个：DORIS。别催。'] } } }));
+      ...X.c3d,
+      ...mix(S3.D, { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } },
+        5: { board: { title: '值班', notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }));
   },
 
   // ---- IV: 同一台打字机。一位想很久的棋手，两份一模一样的公文。 ----
   *4(g) {
     const T = 'СТУПЕНЬ IV — ОДНА МАШИНКА';
     yield vn(T,
-      ...mix(S4.A, { 0: { board: { date: '09/22/91', shift: '第 4 115 班 · 06:00', title: '值班', tasks: [[false, '为本次拦截服务评分（1–5 星）']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）', '回执无效（已排除“签发日期有问题”）'] } },
+      ...mix(S4.A, { 0: { board: { date: '09/22/91', shift: '第 4 115 班 · 06:00', title: '值班', tasks: [[false, '为本次拦截服务评分（1–5 星）']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）'] } },
         4: { card: { big: '★★★★☆', sub: 'ОЦЕНИТЕ УСЛУГУ · 请为本次拦截服务评分' }, board: { tasks: [[true, '为本次拦截服务评分：四星']] } } }),
+      ...X.c4a,
       ...mix(S4.B.slice(0, 1), { 0: { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' }, board: { title: '拦截 VESPER-04', tasks: [[false, '激光扫描：切到同色'], [false, '等她想完']] } } }),
       [L, '', '先来的是激光扫描。这个不用躲——看清颜色，切到同色相位，它就穿过去了。', { think: ['激光：单色。', '同色相位下显像管对它透明。', '结论：不用躲，要按对数字键。'] }]);
     g.setStage(T, 'STAGE 4 · ONE TYPEWRITER · 同一台打字机');
@@ -274,10 +285,11 @@ const STAGES = {
     yield vn(T,
       ...mix(S4.C, { 0: { board: { title: '对账', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [false, '地面公文 × 敌方通告']] } },
         7: { card: { big: 'ОДНА МАШИНКА', sub: '这两份东西是同一台打字机打的' }, set: { zarya: 'ALERT' } },
-        8: { thinkSec: 5, board: { tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '地面公文 × 敌方通告：格式一致']], notes: ['记录器时钟漂移 +36 525 天（已排除本机时钟）', '巴纳德星偏 0.29°（已排除“历元过去很久”）', '回执无效（已排除“签发日期有问题”）', '同一台打字机（已排除“同一个不认识的年代”）→ 地面被渗透'] } },
+        8: { thinkSec: 5, board: { tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '地面公文 × 敌方通告：格式一致']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '同一台打字机 → 地面被渗透'] } },
         11: { board: { title: '表决：报不报', tasks: [[false, '曙光：不报'], [false, '米拉：弃权'], [false, '东方']] } } }),
       // Mira, of all people, abstains: two regulations point opposite ways
       { vote: { id: 'report4', q: '这件事要不要上报地面？', opts: ['上报', '不报', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S4.C_0, 1: S4.C_1, 2: S4.C_2 } } },
+      ...X.c4d,
       ...mix(S4.D, { 0: { board: { title: '值班', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '补给（照常到了）']] } },
         2: { board: { notes: ['同一台打字机 → 地面被渗透', '下一个：名单上第五个。E█████。涂黑了。'] } } }));
   },
@@ -295,9 +307,9 @@ const STAGES = {
     g.world.auto = null;
     yield clear();
     yield vn(T, ...mix(S5.B, { 0: { fx: 'shake', board: { title: '拦截 VESPER-05 · E█████', tasks: [[false, '三个目标，只有一个是真的'], [false, '盯着炮弹是从哪一个身上出来的']] } } }));
-    g.setGoal('三个里只有一个是真的 · 看炮弹从哪来');
+    g.setGoal('三个里只有一个是真的 · 打中后她们会换位：用眼睛跟住她');
     g.world.spawnBoss('elsie');
-    yield wait(7); g.say(Z, '', '别看仪表，盯炮弹从哪一个身上飞出来！');
+    yield wait(7); g.say(Z, '', '炮弹从哪个身上出来，哪个就是真的。打中以后她们换位，眼睛别离开她！');
     yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
     g.say(L, '', '干扰信号断了。仪表恢复，先清点损耗。');
     yield wait(2.6);            // let the wreck drift and the dust settle
@@ -308,20 +320,145 @@ const STAGES = {
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
     yield vn(T,
-      ...mix(S5.C, { 0: { board: { title: '问话', tasks: [[true, '拦截 VESPER-05'], [true, '回收核心'], [false, '问她：谁是内鬼']] } },
-        6: { fx: 'shake', set: { zarya: 'ALERT', mira: 'ALERT' } },
-        8: { card: { big: 'ЧЕРНОВИКИ', sub: '草稿区已公开 · ЗАРЯ' } },
-        12: { fx: 'flash', card: { big: '× 4', sub: '假设三 —— 校时通过，排除' } },
-        13: { thinkSec: 4 },
-        14: { board: { title: '没有内鬼', tasks: [[true, '问她：谁是内鬼 —— 没有'], [false, '那错的是什么']], notes: ['09/19　假设三：排除', '09/20　假设三：排除', '09/21　假设三：排除', '09/22　假设三：排除'] } } }),
-      { vote: { id: 'wrong5', q: '没有内鬼。那错的是什么？', opts: ['地面', '敌人', '我们自己的钟'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S5.C_0, 1: S5.C_1, 2: S5.C_2 } } },
-      ...mix(S5.D, { 0: { board: { title: '收班', tasks: [[true, '拦截 VESPER-05'], [true, '回收核心'], [false, '向地面校时 —— 今天没有']], notes: ['假设一、二、三：全部保留。'] } } }));
-    g.finish();
+      ...S5.C,
+      { vote: { id: 'wrong5', q: '没有内鬼。那错的是什么？', opts: ['地面', '敌人', '我们自己'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S5.C_0, 1: S5.C_1, 2: S5.C_2 } } },
+      ...X.c5d,
+      ...mix(S5.D, { 0: { board: { title: '收班', tasks: [[true, '拦截 VESPER-05'], [true, '回收核心'], [false, '今晚的照片 —— 没有发']], notes: ['没有内鬼。', '对不上的东西：都还挂着。'] } } }));
+  },
+
+  // ---- VI: 背阴面。第一次，任务是保护；然后有人问了那个问题。 ----
+  *6(g) {
+    const T = 'СТУПЕНЬ VI — В ТЕНИ';
+    yield vn(T, ...S6.A(g.votes && g.votes.wrong5));
+    g.setStage(T, 'STAGE 6 · THE NIGHT SIDE · 背阴面');
+    yield wait(3.4);
+    g.setBanner('地影：太阳翼没电，激光充能慢三成');
+    g.setGoal('护送补给火箭：雷是一串一串的 —— 只打亮着的那颗');
+    g.world.spawnCargo();
+    yield wait(8); if (!g.world.cargo.done) g.say(Z, '', '一串雷一根缆，只有亮红灯的那颗是活引信，灯会顺着缆走。打中亮的，一串全响。');
+    yield wait(14); if (!g.world.cargo.done) g.say(L, '', '打到哑的，它会断线直冲过来，要再补一枪。电不多，请等灯走到准星上再开火。');
+    yield until(() => g.world.cargo.done);
+    g.say(L, '', '火箭出雷区了。它在前头等我们。');
+    yield wait(2.5);
+    g.world.cargo = null;
+    yield vn(T, ...S6.B);
+    g.setGoal('她醒着：先清雷 · 她打盹：打');
+    g.world.spawnBoss('faye');
+    yield wait(7); g.say(Z, '', '先别管她，把雷点干净。等她停下来再打。');
+    yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
+    g.say(Z, '', '睡着了。这回是真睡。机械臂准备。');
+    yield wait(2.6);
+    yield clear();
+    g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
+    yield* salvage(g, null);
+    g.say(SYS, '', 'VESPER-06 核心与飞行记录器已回收');
+    g.setGoal('等待补给火箭靠上来'); yield wait(2);
+    yield* supply(g);
+    yield vn(T, ...S6.C,
+      { vote: { id: 'ask6', q: '直接问地面：下面还有人在听吗？', opts: ['问', '不问', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S6.C_0, 1: S6.C_1, 2: [...S6.C_2, ...S6.C_1.slice(2)] } } },
+      ...S6.D);
+  },
+
+  // ---- VII: 昏星。她不喊口号。她很客气，而且很累。 ----
+  *7(g) {
+    const T = 'СТУПЕНЬ VII — ВЕЧЕРНИЦА';
+    const boss = () => g.world.ents.find((e) => e.kind === 'boss');
+    yield vn(T, ...S7.A);
+    g.setStage(T, 'STAGE 7 · THE EVENING STAR · 昏星');
+    yield wait(3.4);
+    g.setGoal('VESPER：前六招轮一遍 · 看她头顶写的是哪一招');
+    g.world.spawnBoss('vesper');
+    yield wait(6); if (boss()) g.say(Z, '', '她头顶写着现在是哪一招。认招，照老办法打。');
+    yield until(() => !boss() || boss().hp <= 9);
+    if (boss()) {
+      g.world.ents = g.world.ents.filter((e) => e.kind === 'boss' || e.kind === 'ghost'); g.world.lasers.length = 0;   // she holds her fire to ask
+      yield vn(T, ...S7.B,
+        { vote: { id: 'trust7', q: '信她，还是信自己的钟？', opts: ['信她', '信钟', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S7.B_0, 1: S7.B_1, 2: S7.B_2 } } });
+      g.setGoal('VESPER：还剩三招');
+    }
+    yield until(() => !boss());
+    g.say(L, '', '火控离线。她没有再开火。');
+    yield wait(3);
+    yield clear();
+    g.setGoal('');
+    yield vn(T, ...S7.C, ...X.c7, ...S7.D);
+  },
+
+  // ---- VIII: 熄灯号。一个两位数；一次不开火的对接；一张自己填日期的回执。 ----
+  *8(g) {
+    const T = 'СТУПЕНЬ VIII — ОТБОЙ';
+    yield vn(T, ...S8.A(g.votes && g.votes.trust7));
+    yield cut('nixie');
+    g.audio.setMood('truth');
+    yield vn(T, ...S8.B);
+    g.setStage(T, 'STAGE 8 · TAPS · 熄灯号');
+    yield wait(3.4);
+    g.dockCam = true;
+    g.world.spawnVesper(); g.world.auto = { every: 4.4, speed: 9.5 };
+    g.setGoal('对接 VESPER：对正 · Q/E 滚转对齐 · 稳住 · 别打她本人');
+    const v = g.world.vesper;
+    for (let i = 0; !v.docked; i++) {
+      let t = 0; yield (g2, dt) => v.docked || (t += dt) >= 11;
+      if (!v.docked) g.say(V, '', S8.SORRY[i % S8.SORRY.length]);
+      if (!v.docked && i === 1) g.setBanner('左上屏是对接相机：四盏灯全绿才会靠近');
+    }
+    g.world.auto = null; g.world.ents.length = 0; g.world.lasers.length = 0;
+    g.setGoal(''); g.shake = 0.6; g.audio.relay(true);
+    yield wait(1.6);
+    g.dockCam = false;
+    yield vn(T, ...S8.C);
+    g.stageCard = null;          // docked: from here on nothing is being flown, so the bus needs no hand-over
+    yield cut('receipt');
+    yield vn(T, ...S8.D1);
+    yield cut('taps');
+    g.audio.setMood('peace');
+    yield vn(T, ...S8.D2);
+  },
+
+  // ---- IX: 后日谈。第一个没有任务的班。 ----
+  *9(g) {
+    const T = 'СТУПЕНЬ IX — ПОСЛЕ ВАХТЫ';
+    g.audio.setMood('peace');
+    yield vn(T, ...S9.A.slice(0, 17), ...X.c9, ...S9.A.slice(17),
+      { vote: { id: 'watch9', q: '没有人给我们排班了。还值不值班？', opts: ['继续值班', '不值了', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S9.A_0, 1: S9.A_1, 2: S9.A_2 } } });
+    g.finish(g.votes.watch9);
     yield until(() => false);
   },
-};
 
-export const LAST_STAGE = 5;
+  // ---- 自由值班：选一个陪练，或者一项演习，打完再选。和剧情无关。 ----
+  *10(g) {
+    g.setStage('СВОБОДНАЯ ВАХТА', 'FREE WATCH · 自由值班');
+    yield wait(1.2);
+    for (;;) {
+      g.setGoal(''); g.world.reset(); g.dockCam = false; g.resupply();
+      yield cut('select');
+      const pick = g.freePick || 'alice';
+      g.stageCard = null;
+      if (pick === 'dock') {
+        g.dockCam = true; g.world.spawnVesper(); g.world.auto = { every: 5, speed: 9 };
+        g.setGoal('对接演习：对正 · Q/E 滚转对齐 · 稳住 · 别打她本人');
+        const v = g.world.vesper; yield until(() => v.docked);
+        g.world.auto = null; g.world.ents.length = 0; g.say(V, '', '对接环锁上了。演习合格。');
+      } else if (pick === 'salvage') {
+        g.setGoal('回收演习：机头对准残骸，靠到 20 米');
+        yield* salvage(g, null);
+        g.say(Z, '', '捞上来了。手没生。');
+      } else {
+        g.setGoal(FREE_GOAL[pick] || '击破陪练');
+        g.world.spawnBoss(pick);
+        yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
+        (g.freeWins || (g.freeWins = {}))[pick] = (g.freeWins[pick] || 0) + 1;
+        g.say(L, '', '陪练结束。损耗已记账，茶是热的。');
+        yield wait(2.5); yield clear();
+      }
+      yield wait(2.2);
+    }
+  },
+};
+const FREE_GOAL = { alice: '镜头打开时开火 · 快门前转开机头', betty: '数拍子：红 → 绿 → 蓝，同色才打得穿', cora: '调波形关掉无人机 → 母星露出来就打', doris: '看镜面颜色切相位 → 光穿过去后打镜面',
+  elsie: '三个里只有一个是真的 · 看炮弹从哪来', faye: '她醒着：先清雷 · 她打盹：打', vesper: 'VESPER：六招轮一遍 · 看她头顶写的是哪一招' };
+
+export const LAST_STAGE = 9, FREE_STAGE = 10;
 
 export class CampaignManager {
   constructor(g) { this.g = g; this.stage = 0; this.gen = null; this.cond = null; }
@@ -331,24 +468,28 @@ export class CampaignManager {
   startStage(n, carry = false) {
     const g = this.g;
     this.stage = n;
-    if (g.board) { g.board.date = g.dateParts().join('/'); g.board.shift = `第 ${(4111 + n).toLocaleString('en').replace(',', ' ')} 班`; }   // one watch a day
+    if (g.board) { const dp = g.dateParts(); g.board.date = n >= 9 ? `${dp[0]}/${dp[1]}/2091` : dp.join('/'); g.board.shift = `第 ${(4111 + n).toLocaleString('en').replace(',', ' ')} 班`; }   // one watch a day
     if (carry) g.resupply(); else g.resetShip();
     g.world.reset();
     if (!carry || g.scenery.stage !== n) g.scenery.reset(n);
     g.setTheme('warm');
-    g.year = '1991';          // the machine keeps two digits: every screen shows 91
+    g.year = n >= 9 ? '2091' : '1991';          // the machine keeps two digits: every screen shows 91 (until chapter 8 fixes it)
+    g.lowPower = n === 6;                       // chapter 6 is flown in the Earth's shadow: no sun on the wings, the capacitor refills slowly
     g.zarya.base = 'CALM'; g.zarya.force = null; g.zarya.mat = 1;
     g.dockCam = false; g.mode = 'play'; g.stageCard = null; g.goal = '';
-    g.audio.setMood('war');
+    g.audio.setMood(n >= 9 ? 'peace' : 'war');
+    if (n === FREE_STAGE) g.audio.setMood('war');
     this.gen = STAGES[n](g); this.cond = null;
   }
 
   // debug: abandon whatever the script is waiting for and move to its next step
   skipStep() {
-    const w = this.g.world;
+    const w = this.g.world, vb = w.ents.find((e) => e.vesper);
+    if (vb && vb.hp > 9) { vb.hp = 9; w.vesperPhase(vb, 3); this.cond = null; return; }   // VESPER's question is not skipped: jump to it
     w.ents.length = 0; w.lasers.length = 0; w.auto = null; w.supply = null; w.tune = null;
     if (w.box) w.box.done = true;
-    if (w.vesper && this.stage === 4) { w.vesper.range = Math.max(0, w.vesper.range - 35); if (w.vesper.range <= 0) w.vesper.docked = true; }
+    if (w.cargo) { w.cargo.done = true; }
+    if (w.vesper) { w.vesper.range = Math.max(0, w.vesper.range - 35); if (w.vesper.range <= 0) w.vesper.docked = true; }
     this.cond = null;
   }
 

@@ -504,6 +504,204 @@ SCENES.handoff = (g, p) => ({
   },
 });
 
+// ================= chapters 8–9 and the free watch: full-screen plates =================
+const AM = '#ffc878';
+// the full-screen tube bends the picture; bend the mouse the same way before hit-testing
+const bend = (g) => { const px = g.mx / W * 2 - 1, py = g.my / H * 2 - 1, f = (1 + 0.07 * (px * px + py * py)) / 1.07; return [(px * f * 0.5 + 0.5) * W, (py * f * 0.5 + 0.5) * H]; };
+const full = (c) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.textBaseline = 'alphabetic'; c.fillStyle = K; c.fillRect(0, 0, W, H); };
+
+// ---- VIII · the year, on the one display the firmware cannot rewrite: four gas-discharge tubes ----
+SCENES.nixie = (g) => {
+  const D = '2091', T0 = 1.8, GAP = 1.5, ev = [S(0.2, () => g.audio.whine(1.2))];
+  for (let i = 0; i < 4; i++) { ev.push(S(T0 + i * GAP, () => g.audio.relay(true))); for (let k = 0; k < 6; k++) ev.push(S(T0 + i * GAP - 0.65 + k * 0.1, () => g.audio.tick())); }
+  ev.push(S(T0 + 3 * GAP + 0.9, () => { g.audio.explosion(0.3); g.audio.sweep(1.6, 200, 900, 0.08); }));
+  return {
+    dur: T0 + 3 * GAP + 6.5, fullUntil: 1e9, events: ev,
+    draw(c, t) {
+      full(c);
+      stripes(c, 0, 60, W, 30, t * 40, RD); stripes(c, 0, H - 90, W, 30, -t * 40, RD);
+      T(c, scr('ГАЗОРАЗРЯДНЫЕ ИНДИКАТОРЫ', t * 1.4, t), 110, 210, 104, CR);
+      T(c, '辉光管 · 这一排老管子直接吃电压，不经过固件', 114, 268, 36, AM, 'left', FONT.gost);
+      const tw = 250, th = 400, gp = 50, x0 = (W - 4 * tw - 3 * gp) / 2, y0 = 320;
+      for (let i = 0; i < 4; i++) {
+        const x = x0 + i * (tw + gp), on = T0 + i * GAP, lit = t >= on, spin = !lit && t >= on - 0.7;
+        c.fillStyle = '#140d09'; c.strokeStyle = 'rgba(233,220,192,0.5)'; c.lineWidth = 4;
+        c.beginPath(); c.roundRect(x, y0, tw, th, 60); c.fill(); c.stroke();
+        c.strokeStyle = 'rgba(233,220,192,0.08)'; c.lineWidth = 1.5; c.beginPath();
+        for (let k = 1; k < 9; k++) { c.moveTo(x + 24, y0 + k * th / 9); c.lineTo(x + tw - 24, y0 + k * th / 9); }
+        c.stroke();
+        c.textAlign = 'center'; c.font = `300px ${FONT.mono}`;
+        if (lit) {
+          const fl = t - on < 0.25 ? 0.5 + Math.random() * 0.5 : 0.93 + Math.random() * 0.07;
+          c.save(); c.globalAlpha = fl; c.shadowColor = '#ff6a1a'; c.shadowBlur = 70; c.fillStyle = '#ffb060'; c.fillText(D[i], x + tw / 2, y0 + 305);
+          c.shadowBlur = 18; c.fillStyle = '#fff1d6'; c.globalAlpha = fl * 0.55; c.fillText(D[i], x + tw / 2, y0 + 305); c.restore();
+        } else { c.fillStyle = spin ? 'rgba(255,150,70,0.55)' : 'rgba(233,220,192,0.05)'; c.fillText(spin ? String(Math.floor(t * 23 + i * 3) % 10) : '8', x + tw / 2, y0 + 305); }
+        T(c, ['ТЫСЯЧИ · 千位', 'СОТНИ · 百位', 'ДЕСЯТКИ · 十位', 'ЕДИНИЦЫ · 个位'][i], x + tw / 2, y0 + th + 44, 26, lit ? AM : 'rgba(233,220,192,0.35)', 'center', FONT.gost);
+      }
+      const k = t - (T0 + 3 * GAP) - 0.9;
+      if (k > 0) {
+        c.fillStyle = RD; c.fillRect(0, 838, W * eo(k * 3), 124);
+        if (k > 0.25) T(c, '不是 91。是 2091。', W / 2, 928, 92, K, 'center', FONT.gost);
+        if (k > 1.2) code(c, ['year = epoch + 0.29° ÷ 10.4″/a;   // +100'], 114, 1010, k - 1.2, CR, 28);
+      }
+      c.textAlign = 'left'; c.restore();
+    },
+  };
+};
+
+// ---- VIII · the receipt: every clause is filled in but the year, and that one is typed by the navigator ----
+SCENES.receipt = (g) => {
+  let now = 0, dg = '', msg = '', msgT = -9, fails = 0, okT = -1;
+  function check() {
+    if (dg === '2091') { okT = now; g.year = '2091'; g.vesper.state = 'PEACE'; g.audio.relay(true); g.audio.sweep(0.8, 300, 1600, 0.1); g.flash = 0.5; return; }
+    fails++; msgT = now; g.audio.explosion(0.3); g.tear(0.2);
+    msg = dg === '1991' ? 'VESPER：这张的日期，比通告本身还早一百年。我没法归档。' : +dg > 2091 ? 'VESPER：这一天还没有到。我没法归档。' : 'VESPER：日期和今天对不上。我没法归档。';
+    dg = '';
+  }
+  const sc = {
+    dur: 1e9, fullUntil: 1e9, noSkip: true, events: [S(0, () => g.audio.relay(true))],
+    update(t) { now = t; if (okT >= 0 && t - okT > 3.4) sc.dur = t; },
+    key(code) {
+      if (okT >= 0) return true;
+      const m = /^(?:Digit|Numpad)(\d)$/.exec(code);
+      if (m) { if (dg.length < 4) { dg += m[1]; g.audio.relay(false); } if (dg.length === 4) check(); return true; }
+      if (code === 'Backspace') { dg = dg.slice(0, -1); g.audio.tick(); return true; }
+      return code === 'Enter' || code === 'Space' || code === 'Escape';
+    },
+    draw(c, t) {
+      full(c);
+      drawAvatar(c, { who: 'vesper', state: okT >= 0 ? 'PEACE' : 'CALM', t: g.time, x: 70, y: 300, w: 360, h: 360, mat: 1 });
+      T(c, 'VESPER', 250, 706, 40, '#c9b3ff', 'center', FONT.gost);
+      T(c, '硬线已接通', 250, 746, 26, 'rgba(233,220,192,0.6)', 'center', FONT.gost);
+      const sh = now - msgT < 0.35 ? Math.sin(now * 90) * 14 * (1 - (now - msgT) / 0.35) : 0, px = 500 + sh, py = 90, pw = 1320, ph = 900;
+      c.fillStyle = CR; c.fillRect(px, py, pw, ph);
+      c.fillStyle = RD; c.fillRect(px, py, pw, 150);
+      T(c, 'КВИТАНЦИЯ', px + 40, py + 122, 132, K);
+      T(c, '回执', px + 700, py + 112, 84, K, 'left', FONT.gost);
+      T(c, '№ 4 119', px + pw - 40, py + 112, 60, K, 'right', FONT.mono);
+      const rows = [['签发', '轨道站 ЗАРЯ-7　　曙光 · 米拉 · 东方'], ['收件', 'VESPER 星座 · 主星'], ['事由', '答复第 4 119 次通告'], ['条款', '双方同时解除武装。不存在投降的一方。']];
+      rows.forEach(([a, b], i) => { const y = py + 236 + i * 78; T(c, a, px + 60, y, 34, 'rgba(11,7,6,0.55)', 'left', FONT.gost); T(c, b, px + 200, y, 40, K, 'left', FONT.gost); c.fillStyle = 'rgba(11,7,6,0.25)'; c.fillRect(px + 60, y + 22, pw - 120, 2); });
+      const y = py + 600;
+      T(c, '日期', px + 60, y, 34, 'rgba(11,7,6,0.55)', 'left', FONT.gost);
+      T(c, '09 / 26 /', px + 200, y + 14, 92, K, 'left', FONT.mono);
+      for (let i = 0; i < 4; i++) {
+        const bx = px + 700 + i * 118, cur = okT < 0 && i === dg.length;
+        c.fillStyle = cur && Math.sin(now * 7) > 0 ? 'rgba(216,50,28,0.25)' : 'rgba(11,7,6,0.07)'; c.fillRect(bx, y - 96, 104, 136);
+        c.strokeStyle = cur ? RD : K; c.lineWidth = cur ? 6 : 3; c.strokeRect(bx, y - 96, 104, 136);
+        const ch = okT >= 0 ? '2091'[i] : dg[i]; if (ch) T(c, ch, bx + 52, y + 14, 104, K, 'center', FONT.mono);
+      }
+      if (okT < 0) {
+        T(c, '年份由导航填写 —— 用键盘敲入四位数字（Backspace 删除）', px + 60, y + 110, 32, K, 'left', FONT.gost);
+        if (now - msgT < 5) T(c, msg, px + 60, y + 166, 32, RD, 'left', FONT.gost);
+        if (fails >= 1) T(c, '辉光管上亮的是哪四位，就敲哪四位。', px + 60, y + 218, 30, 'rgba(11,7,6,0.6)', 'left', FONT.gost);
+      } else {
+        const k = now - okT, s = 1 + (1 - back(k * 4)) * 1.8;
+        c.save(); c.translate(px + pw - 380, y + 150); c.rotate(-0.09); c.scale(s, s); c.globalAlpha = clamp(k * 6);
+        c.strokeStyle = RD; c.lineWidth = 8; c.strokeRect(-330, -84, 660, 168);
+        T(c, 'ДЕЙСТВИТЕЛЬНО', 0, 2, 96, RD, 'center'); T(c, '回执有效 · 已归档', 0, 58, 40, RD, 'center', FONT.gost);
+        c.restore();
+        if (k > 1.2) T(c, 'VESPER：回执有效。', px + 60, y + 166, 40, K, 'left', FONT.gost);
+      }
+      c.textAlign = 'left'; c.restore();
+    },
+    end() { g.year = '2091'; (g.votes || (g.votes = {})).year8 = 0; if (g.board) g.board.date = '09/26/2091'; },
+  };
+  return sc;
+};
+
+// ---- VIII · TAPS: the constellation puts its lamps out one by one ----
+SCENES.taps = (g) => {
+  const NM = ['ALICE', 'BETTY', 'CORA', 'DORIS', 'ELSIE', 'FAYE', 'VESPER'], T0 = 2.4, GAP = 1.15, END = T0 + 7 * GAP;
+  const ev = [E(0, () => g.audio.setMood('silent')), S(0.3, () => g.audio.sweep(2, 500, 120, 0.07)), S(END - GAP + 0.1, () => g.audio.powerOff()), E(END + 1.2, () => g.audio.setMood('peace'))];
+  for (let i = 0; i < 7; i++) ev.push(S(T0 + i * GAP, () => g.audio.relay(i === 6)));
+  return {
+    dur: END + 4.2, fullUntil: 1e9, events: ev,
+    draw(c, t) {
+      full(c);
+      T(c, 'ОТБОЙ', 110, 330, 300, CR);
+      T(c, 'TAPS · 熄灯号', 1010, 250, 84, AM, 'left', FONT.gost);
+      code(c, ['taps.run();', '// 写好一百年，第一次运行'], 1016, 300, t - 0.6, CR, 30);
+      for (let i = 0; i < 7; i++) {
+        const x = 200 + i * 253, y = 620, off = T0 + i * GAP, k = clamp((t - off) / 0.5), col = i === 6 ? '#c9b3ff' : AM;
+        c.save();
+        if (k < 1) { c.globalAlpha = (1 - k) * (0.9 + 0.1 * Math.sin(t * 9 + i)); c.shadowColor = col; c.shadowBlur = 60; c.fillStyle = col; c.beginPath(); c.arc(x, y, i === 6 ? 86 : 70, 0, 7); c.fill(); }
+        c.restore();
+        c.strokeStyle = k >= 1 ? 'rgba(233,220,192,0.3)' : CR; c.lineWidth = 4; c.beginPath(); c.arc(x, y, i === 6 ? 86 : 70, 0, 7); c.stroke();
+        T(c, NM[i], x, y + 140, 34, k >= 1 ? 'rgba(233,220,192,0.35)' : CR, 'center', FONT.mono);
+        T(c, k >= 1 ? '已熄灯' : '值班中', x, y + 178, 24, k >= 1 ? 'rgba(233,220,192,0.35)' : col, 'center', FONT.gost);
+      }
+      if (t > END + 0.6) { c.fillStyle = CR; c.fillRect(0, 880, W * eo((t - END - 0.6) * 2.5), 110); if (t > END + 0.9) T(c, '星座熄灯 · 任务完成 · 一百年来第一次', W / 2, 956, 64, K, 'center', FONT.gost); }
+      c.textAlign = 'left'; c.restore();
+    },
+  };
+};
+
+// ---- IX · the end card: outward ----
+SCENES.credits = (g, p) => {
+  const LN = [['ОРБИТАЛЬНОЕ ЭХО', 170, IMP, CR], ['轨道回声 · 2091', 64, FONT.gost, AM], ['ЗАРЯ 曙光 —— 机械', 42, FONT.gost, CR], ['МИРА 米拉 —— 供电 · 日志 · 烧水', 42, FONT.gost, CR],
+    ['ВОСТОК 东方 —— 导航 —— 你', 42, FONT.gost, '#ffffff'], ['VESPER 星座 —— 已下班', 42, FONT.gost, '#c9b3ff'], ['航向：向外', 92, FONT.gost, CR], [p.free ? '自由值班已开放' : '下班。想值的时候，标题画面有「自由值班」', 36, FONT.gost, AM]];
+  const Y = [250, 340, 470, 540, 610, 680, 840, 930];
+  return {
+    dur: 16, fullUntil: 1e9, events: [E(0, () => g.audio.setMood('peace')), S(0, () => g.audio.relay(true))],
+    draw(c, t) {
+      full(c);
+      for (let i = 0; i < 170; i++) { // stars streaming outward: we are leaving
+        const a = i * 2.39996, r = ((i * 37 % 100) / 100 + t * (0.012 + (i % 7) * 0.004)) % 1, rr = r * r * 1200;
+        c.fillStyle = `rgba(233,220,192,${0.15 + 0.6 * r})`; c.fillRect(W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr * 0.6, 1.5 + r * 2.5, 1.5 + r * 2.5);
+      }
+      LN.forEach(([s, size, font, col], i) => { const k = clamp((t - 0.8 - i * 1.25) / 0.9); if (k <= 0) return; c.globalAlpha = k; T(c, s, W / 2, Y[i] + (1 - eo(k)) * 24, size, col, 'center', font); });
+      c.globalAlpha = 1; c.textAlign = 'left'; c.restore();
+    },
+  };
+};
+
+// ---- the free watch: pick a sparring partner, or a drill ----
+const FREE = [['alice', 'ALICE', '侦察 · 镜头'], ['betty', 'BETTY', '护盾 · 三色'], ['cora', 'CORA', '无人机 · 波形'], ['doris', 'DORIS', '聚光镜 · 穿相'], ['elsie', 'ELSIE', '电子战 · 假目标'], ['faye', 'FAYE', '布雷 · 夜班'], ['vesper', 'VESPER', '主星 · 六招连打'],
+  ['dock', '对接演习', 'СТЫКОВКА · 不开火，靠上去'], ['salvage', '回收演习', 'ЗАХВАТ · 追上残骸，机械臂抓取']];
+SCENES.select = (g) => {
+  let now = 0, i = Math.max(0, FREE.findIndex((f) => f[0] === g.freePick)), rects = [];
+  const sc = {
+    dur: 1e9, fullUntil: 1e9, vn: true, events: [S(0, () => g.audio.relay(true))],
+    update(t) { now = t; },
+    key(code) {
+      const mv = (n) => { i = n; g.audio.tick(); return true; };
+      if (code === 'ArrowLeft' || code === 'KeyA') return mv(i < 7 ? (i + 6) % 7 : i === 7 ? 8 : 7);
+      if (code === 'ArrowRight' || code === 'KeyD') return mv(i < 7 ? (i + 1) % 7 : i === 7 ? 8 : 7);
+      if (code === 'ArrowDown' || code === 'KeyS' || code === 'ArrowUp' || code === 'KeyW') return mv(i < 7 ? (i > 3 ? 8 : 7) : i === 7 ? 1 : 5);
+      if (code === 'Enter' || code === 'Space') { if (now > 0.3) go(); return true; }
+      return false;
+    },
+    advance(click) { if (!click || now < 0.3) return; const [x, y] = bend(g); for (const r of rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { i = r.i; go(); return; } },
+    draw(c, t) {
+      full(c);
+      stripes(c, 0, 50, W, 30, t * 40, RD);
+      T(c, 'СВОБОДНАЯ ВАХТА', 100, 210, 130, CR);
+      T(c, '自由值班 · 选一个陪练', 1120, 200, 52, AM, 'left', FONT.gost);
+      rects = [];
+      const [mx, my] = bend(g), hov = g.time - (g.mseen || -9) < 0.15;
+      const tw = 228, gp = 20, x0 = 102, y0 = 280;
+      FREE.forEach(([id, name, sub], n) => {
+        const drill = n >= 7, r = drill ? { i: n, x: x0 + (n - 7) * 868, y: 700, w: 848, h: 130 } : { i: n, x: x0 + n * (tw + gp), y: y0, w: tw, h: tw + 110 };
+        rects.push(r);
+        if (hov && mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h && i !== n) { i = n; g.audio.tick(); }
+        const on = i === n, wins = (g.freeWins || {})[id];
+        c.fillStyle = on ? 'rgba(255,200,120,0.16)' : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h);
+        if (!drill) drawAvatar(c, { who: id, state: on ? 'ALERT' : 'CALM', t: g.time, x: r.x, y: r.y, w: tw, h: tw, mat: 1 });
+        c.strokeStyle = on ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 6 : 2; c.strokeRect(r.x, r.y, r.w, r.h);
+        if (drill) { T(c, name, r.x + 36, r.y + 62, 52, on ? '#ffffff' : CR, 'left', FONT.gost); T(c, sub, r.x + 36, r.y + 104, 26, on ? AM : 'rgba(233,220,192,0.55)', 'left', FONT.gost); }
+        else { T(c, name, r.x + tw / 2, r.y + tw + 46, 36, on ? '#ffffff' : CR, 'center', FONT.mono); T(c, sub, r.x + tw / 2, r.y + tw + 84, 22, on ? AM : 'rgba(233,220,192,0.55)', 'center', FONT.gost); if (wins) T(c, '✔ ' + wins, r.x + tw - 12, r.y + 30, 24, AM, 'right', FONT.mono); }
+      });
+      T(c, '← → ↑ ↓ 选择　　回车或点击开始　　打完会回到这里', 102, 900, 30, 'rgba(233,220,192,0.7)', 'left', FONT.gost);
+      T(c, '航向：向外　·　难度和音乐在 P 菜单里', 102, 946, 26, 'rgba(233,220,192,0.45)', 'left', FONT.gost);
+      stripes(c, 0, H - 80, W, 30, -t * 40, RD);
+      c.textAlign = 'left'; c.restore();
+    },
+    end() { g.freePick = FREE[i][0]; },
+  };
+  function go() { g.freePick = FREE[i][0]; g.audio.relay(true); sc.dur = now; }
+  return sc;
+};
+
 export class CutsceneDirector {
   constructor(g) { this.g = g; this.active = false; this.t = 0; this.sc = null; this.parts = []; }
 

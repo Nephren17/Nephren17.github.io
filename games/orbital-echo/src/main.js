@@ -6,7 +6,7 @@ import { CutsceneDirector } from './render/CutsceneDirector.js';
 import { drawCockpit } from './render/Cockpit.js';
 import { drawTitle, drawPointer } from './render/StoryScenes.js';
 import { PostPunkSynth } from './audio/PostPunkSynth.js';
-import { CampaignManager, LAST_STAGE } from './game/CampaignManager.js';
+import { CampaignManager, LAST_STAGE, FREE_STAGE } from './game/CampaignManager.js';
 import { World } from './game/World.js';
 import { Scenery } from './game/Scenery.js';
 
@@ -51,9 +51,20 @@ g.world = new World(g);
 g.scenery = new Scenery(g); g.scenery.reset(1);
 g.director = new CutsceneDirector(g);
 g.campaign = new CampaignManager(g);
-for (let i = 0; i < 260; i++) {
-  const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s = Math.sqrt(1 - u * u);
-  g.stars.push({ d: [s * Math.cos(a), u, s * Math.sin(a)], m: 0.3 + Math.random() * 0.7 });
+// The sky as a camera above the air sees it: a few bright stars, a great many faint ones, colours by temperature,
+// and the Milky Way as a band where the faint ones crowd together (with a few dim clouds of unresolved light).
+{
+  const MW_N = [0.45, 0.62, 0.64], nl = Math.hypot(...MW_N), n = MW_N.map((v) => v / nl);                  // pole of the galactic plane, tilted to the orbit
+  const ax = [n[1], -n[0], 0].map((v) => v / Math.hypot(n[1], n[0])), ay = [n[1] * ax[2] - n[2] * ax[1], n[2] * ax[0] - n[0] * ax[2], n[0] * ax[1] - n[1] * ax[0]];
+  const band = (spread) => { const a = Math.random() * 6.283, h = (Math.random() + Math.random() + Math.random() - 1.5) * spread, k = Math.sqrt(Math.max(0, 1 - h * h)); return [0, 1, 2].map((i) => (ax[i] * Math.cos(a) + ay[i] * Math.sin(a)) * k + n[i] * h); };
+  const COL = ['#aac4ff', '#cfdcff', '#fff6ea', '#fff6ea', '#ffe9c4', '#ffd29a', '#ffb27a'];
+  for (let i = 0; i < 1500; i++) {
+    let d;
+    if (i < 520) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, s = Math.sqrt(1 - u * u); d = [s * Math.cos(a), u, s * Math.sin(a)]; } else d = band(0.2);
+    const b = Math.pow(Math.random(), i < 520 ? 5 : 9);                                                    // brightness: nearly all of them faint
+    g.stars.push({ d, m: 0.16 + 0.84 * b, sz: 0.9 + b * 2.4, col: COL[Math.random() * COL.length | 0], big: b > 0.55 });
+  }
+  for (let i = 0; i < 70; i++) g.stars.push({ d: band(0.1), m: 0.05 + Math.random() * 0.05, sz: 26 + Math.random() * 46, col: i % 5 ? '#d8cdbd' : '#b9a6c9', cloud: true });
 }
 // drifting micro-debris the ship flies through: the main speed / attitude cue
 for (let i = 0; i < 110; i++) g.dust.push({ x: (Math.random() * 2 - 1) * 46, y: (Math.random() * 2 - 1) * 30, z: Math.random() * 120 });
@@ -90,13 +101,21 @@ g.die = (why) => {
     breakup: { ru: 'СТРУКТУРНОЕ РАЗРУШЕНИЕ', en: 'STRUCTURAL BREAK-UP — ANGULAR RATE EXCEEDED 200°/s', zh: '船体解体 —— 自旋超过了 200°/s' },
     reentry: { ru: 'ВХОД В АТМОСФЕРУ', en: 'ORBIT DECAYED — BURN-UP ON RE-ENTRY', zh: '轨道衰减 —— 再入大气层烧毁' },
     hull: { ru: 'КОРПУС РАЗРУШЕН', en: 'HULL INTEGRITY LOST', zh: '船体被击毁' },
-    alone: { ru: 'VESPER УНИЧТОЖЕНА', en: 'YOU OBEYED A DEAD DIRECTIVE. NOW YOU ARE ALONE.', zh: '你击毁了 Vesper。你执行了一条死人的命令，现在只剩你们了。' },
+    alone: { ru: 'VESPER УНИЧТОЖЕНА', en: 'THE RECEIPT WAS NEVER SIGNED.', zh: '你击毁了 VESPER。她等了一百年的那张回执，再也没有人签收了。' },
   }[why];
 };
-g.finish = () => {
-  g.mode = 'end';
-  overlay.innerHTML = '<h1>ПРОДОЛЖЕНИЕ СЛЕДУЕТ</h1><h2>未完待续 · 第五章完</h2><div class="keys">第六章　背阴面 —— 尚未值班。<br><b>R</b> — 重新通电 · REBOOT</div>';
-  overlay.style.color = '#ffc878'; overlay.classList.remove('hidden');
+// The story is over (chapter 9's vote: 0 / 2 keep the watch, 1 stand down). Either way the free watch
+// is unlocked from now on; keeping the watch goes straight into it.
+try { g.cleared = localStorage.getItem('orbital-echo-clear') === '1'; } catch (e) { g.cleared = false; }
+g.finish = (pick) => {
+  g.cleared = true; try { localStorage.setItem('orbital-echo-clear', '1'); } catch (e) { /* storage unavailable */ }
+  const free = pick !== 1;
+  g.director.play('credits', { free }, () => {
+    if (free) return g.campaign.startStage(FREE_STAGE);
+    g.mode = 'end';
+    overlay.innerHTML = '<h1>ВАХТА ОКОНЧЕНА</h1><h2>下班 · 航向：向外</h2><div class="keys">想值班的时候，标题画面有「自由值班」。<br><b>R</b> — 回到标题</div>';
+    overlay.style.color = '#ffc878'; overlay.classList.remove('hidden');
+  });
 };
 g.resetShip = () => { g.body.reset(); g.thr = 0.5; g.spd = 1; g.sv = [0, 0]; g.off = [0, 0, 0]; g.strafe = [0, 0]; g.hull = 100; g.prop = 100; g.charge = 1; g.shake = 0; g.flash = 0; g.dead = null; g.drag = null; g.alertT = 0; g.vesperT = 0; };
 g.resupply = () => { g.hull = 100; g.prop = 100; g.charge = 1; g.dead = null; g.drag = null; };
@@ -182,7 +201,7 @@ function sim(dt) {
   g.spd += (thrSpd(g.thr) - g.spd) * Math.min(1, dt * 0.9);
   g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
-  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge));   // the laser capacitor takes about 1.3 s to refill
+  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * (g.lowPower ? 1.3 : 1)));   // the laser capacitor takes about 1.3 s to refill
     if (was && g.charge >= 1) { g.readyT = g.time; g.audio.ready(); } }
   g.world.update(dt);
   // history for the oscilloscope
@@ -195,12 +214,12 @@ function sim(dt) {
 }
 
 // ---------- start / input ----------
-function start() {
+function start(free) {
   if (g.mode !== 'title') return;
   overlay.classList.add('hidden');
   g.audio.start();
-  const st = Number(params.get('stage'));
-  if (st >= 1 && st <= LAST_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
+  const st = free === true ? FREE_STAGE : Number(params.get('stage'));
+  if (st >= 1 && st <= FREE_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
   else { g.mode = 'boot'; g.director.play('boot', {}, () => g.campaign.startStage(1)); }
 }
 // Debug shortcuts. N: next stage (from the title: power on; in the last stage: play the ending).
@@ -209,7 +228,8 @@ function start() {
 g.dateParts = () => { const d = new Date(1991, 8, 19 + Math.max(0, (g.campaign ? g.campaign.stage : 1) - 1)); return [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'), g.year.slice(-2)]; };
 if (new URLSearchParams(location.search).has('dbg')) window.__g  = g;   // ?dbg: expose the state for testing
 function debugNext(stepOnly) {
-  if (g.mode === 'title' || g.mode === 'end') return;     // the title is where the difficulty is chosen: no shortcut past it
+  if (g.mode === 'title' || g.mode === 'end' || g.director.name === 'credits' && g.director.active) return;     // the title is where the difficulty is chosen: no shortcut past it
+  if (g.campaign.stage >= FREE_STAGE && !stepOnly) return;                                                    // the free watch has no next stage
   // A decision is never skipped. With a vote on screen both keys do nothing; and until this stage's
   // vote has been cast, N only steps forward like B (which stops at the vote) instead of leaving the stage.
   const sc0 = g.director.active && g.director.sc;
@@ -219,9 +239,8 @@ function debugNext(stepOnly) {
   if (g.mode === 'dead') { g.zarya.force = null; g.dead = null; g.mode = 'play'; }
   if (stepOnly) return g.campaign.skipStep();
   const st = g.campaign.stage;
-  if (st < LAST_STAGE) g.campaign.startStage(st + 1);
-  else { g.campaign.gen = null; g.world.reset(); g.finish(); }
-  g.setBanner('调试：跳到第 ' + Math.min(4, st + 1) + ' 关');
+  if (st < LAST_STAGE) { g.campaign.startStage(st + 1); g.setBanner('调试：跳到第 ' + (st + 1) + ' 章'); }
+  else { g.campaign.gen = null; g.world.reset(); g.finish(g.votes && g.votes.watch9); }
 }
 function restart() {
   if (g.mode === 'dead') { g.zarya.force = null; g.campaign.startStage(g.campaign.stage); }
@@ -235,6 +254,7 @@ addEventListener('keydown', (e) => {
   if (g.mode === 'title') {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { g.setDiff(g.diffI - 1); g.audio.tick(); return; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { g.setDiff(g.diffI + 1); g.audio.tick(); return; }
+    if (e.code === 'KeyF' && g.cleared) return start(true);
     if (e.code === 'Enter' || e.code === 'Space') return start();
   }
   if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume (the menu holds the sound settings)
@@ -242,6 +262,8 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (g.paused) { menuKey(e.code); e.preventDefault(); return; }
+  // a scene that takes keys itself (typing the year on the receipt, the free-watch menu) gets them first
+  if (g.director.active && g.director.sc.key && !e.repeat && g.director.sc.key(e.code)) { e.preventDefault(); return; }
   g.keys[e.code] = true;
   if (e.code === 'Digit1') g.phase = 0; else if (e.code === 'Digit2') g.phase = 1; else if (e.code === 'Digit3') g.phase = 2;
   if (e.code.startsWith('Digit') && canAct()) g.audio.relay(false);
@@ -271,6 +293,7 @@ addEventListener('mousedown', (e) => {
     // the title is one bent tube: bend the mouse the same way before testing the difficulty boxes
     const px = g.mx / W * 2 - 1, py = g.my / H * 2 - 1, f = (1 + 0.07 * (px * px + py * py)) / 1.07, x = (px * f * 0.5 + 0.5) * W, y = (py * f * 0.5 + 0.5) * H;
     for (const r of g.titleRects || []) if (x >= r.x - 6 && x <= r.x + r.w + 6 && y >= r.y - 6 && y <= r.y + r.h + 6) { g.setDiff(r.i); return; }
+    { const r = g.cleared && g.freeRect; if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return start(true); }
     return start();
   }
   if (g.director.active && g.director.sc.vn) { if (e.button === 0) g.director.advance(true); return; }

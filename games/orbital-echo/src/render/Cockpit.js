@@ -48,7 +48,10 @@ function drawSky(c, r, qcam, F, g) {
     const b = quat.rotInv(qcam, s.d); if (b[2] < 0.1) continue;
     const x = cx + F * b[0] / b[2], y = cy - F * b[1] / b[2];
     if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue;
-    c.globalAlpha = s.m; c.fillRect(x, y, s.m > 0.8 ? 2.5 : 1.6, s.m > 0.8 ? 2.5 : 1.6);
+    c.fillStyle = s.col || th.star;
+    if (s.cloud) { const k = F / 1000; c.globalAlpha = s.m; c.beginPath(); c.arc(x, y, s.sz * k, 0, 7); c.fill(); c.globalAlpha = s.m * 0.8; c.beginPath(); c.arc(x, y, s.sz * k * 0.55, 0, 7); c.fill(); continue; }
+    c.globalAlpha = s.m; c.fillRect(x - s.sz / 2, y - s.sz / 2, s.sz, s.sz);
+    if (s.big) { c.globalAlpha = s.m * 0.22; c.beginPath(); c.arc(x, y, s.sz * 2.4, 0, 7); c.fill(); }
   }
   c.globalAlpha = 1;
   // The Earth: ray-traced per pixel when WebGL is there (real surface colours, clouds, air).
@@ -243,7 +246,7 @@ const SPEAKER = {
   'ЗАРЯ': ['zarya', 'ЗАРЯ · МЕХАНИКА · 机械', null], 'МИРА': ['mira', 'МИРА · ПИТАНИЕ · 供电', '#9fd6c9'], 'НАВ': [null, 'ВОСТОК · 东方 · 你', '#ffffff'],
   'VESPER': ['vesper', 'VESPER', '#c9b3ff'], 'ЦУП': [null, 'ЦУП · GROUND COMMAND', '#ff9a4a'], 'SYS': [null, 'СИСТЕМА · SYSTEM', null],
   'ALICE': ['alice', 'ALICE · 爱丽丝 · 侦察', '#d9c7a0'], 'BETTY': ['betty', 'BETTY · 贝蒂 · 护盾', '#c8c0d8'], 'CORA': ['cora', 'CORA · 科拉 · 无人机', '#c98a6a'],
-  'DORIS': ['doris', 'DORIS · 多丽丝 · 聚光镜', '#a8b890'], 'ELSIE': ['elsie', 'E█████ · 电子战', '#d8d0e0'],
+  'DORIS': ['doris', 'DORIS · 多丽丝 · 聚光镜', '#a8b890'], 'ELSIE': ['elsie', 'E█████ · 电子战', '#d8d0e0'], 'FAYE': ['faye', 'FAYE · 费伊 · 布雷', '#c07a80'],
 };
 function drawComm(c, g) {
   const e = g.log[g.log.length - 1];

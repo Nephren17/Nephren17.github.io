@@ -19,11 +19,26 @@ const eo = (k) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
 const one = (a) => a[Math.random() * a.length | 0];
 const COL_ZH = ['红', '绿', '蓝'];
 // What the bosses say during their fights (short lines, one at a time).
-const BARK = {
+export const BARK = {
   betty: { call: ['前方到站：红色相位，停靠四秒。', '本次切换：绿色相位，请勿越线。', '终点相位：蓝色，四秒后重新循环。'], hit: ['装甲受损，已登记，不影响准点发车。', '中弹一次。时刻表不变。'], wrong: ['相位不符，无效考勤，记名一次。'], low: '输出跌破阈值，本班即将提前结束。', dead: '到点，交班。本次考勤全部结束。' },
   cora: { argue: ['CORA-07：左翼先上！CORA-12：先表决！', 'CORA-19：反对该动议，理由稍后补交。', 'CORA-04：谁把火控排到第十二项议程的？', 'CORA-23：我弃权。CORA-08：不准弃权！', 'CORA-03：会议室被 CORA-19 占了。'], down: 'CORA-15：谁拉了会议室总闸？记他违纪！', hit: ['CORA-03：船壳破了！紧急插播修船提案！', 'CORA-11：这一下不在议程上。'], launch: 'CORA-11：新一批参会代表已入场，继续！', low: 'CORA-02：法定人数快不够了，别散！', dead: 'CORA-01：全票通过……休会。' },
   doris: { think: ['……别催，我在算下一手。', '……这步有点难选，再给我两秒。', '……请稍等，我在想。'], show: (c) => `……选好了。这一手是${c}色。`, pass: ['……接得漂亮，相位贴得很稳。', '……好棋。'], fail: ['……可惜，刚才慢了半拍。'], hit: ['……镜面吃了亏，是我大意了。', '……啊。这一手我没算到。'], low: '……盘面不太好看了。', dead: '……我认输。这局是你们赢了。' },
   elsie: { any: ['都在。', '假的不会开火。', '……'], hit: ['找到了。'], dead: '……' },
+  faye: { lay: ['……再布一颗。', '……这一排歪了。算了。', '……还剩几颗来着。'], doze: ['……歇一会儿。就五秒。', '……眼皮好重。'], wake: '……嗯？我没睡。接着布。', hit: ['……谁。别吵。', '……疼。我醒着呢。'], low: '……闹钟是不是响过了。', dead: '……晚安。换班。' },
+};
+// VESPER runs her six colleagues' routines one after another; whatever they would have said, she says this instead.
+const V_PH = ['alice', 'betty', 'cora', 'doris', 'elsie', 'faye'];
+const V_ZH = ['镜头', '三色护盾', '无人机', '镜面', '假目标', '布雷'];
+export const V_BARK = {
+  alice: ['请看这里。这是 ALICE 的镜头，我只是借用。', '快门要响了。请把头转开。'],
+  betty: ['红、绿、蓝，四秒一换。BETTY 的表一向很准。', '相位不对。请再试一次，不着急。'],
+  cora: ['这些无人机吵得很。请替我关掉它们。', '对不起，它们不听我的。'],
+  doris: ['……这一手我也要想一想。', '镜面会先亮出颜色。请看清再切。'],
+  elsie: ['三个里只有一个是我。很抱歉。', '假的不会开火。这句是她教我的。'],
+  faye: ['最后一招了。雷飘得很慢，请先清掉。', '布完这一排，我会停一下。'],
+  hit: ['打得很准。谢谢。', '这一下我记下了。请继续。', '装甲还剩一些。不用手软。'],
+  sw: ['下一招。对不起，这个顺序不是我排的。', '换招。请准备。', '还有几招。请再坚持一下。'],
+  dead: '……火控离线。我还醒着。对不起，我关不了机。',
 };
 const angDir = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
 function coneDir(half) { const a = rnd(0, Math.PI * 2), r = Math.sqrt(Math.random()) * half; return angDir(Math.cos(a) * r, Math.sin(a) * r * 0.65); }
@@ -33,7 +48,7 @@ export class World {
 
   reset() {
     this.ents = []; this.shots = []; this.blasts = []; this.lasers = []; this.parts = []; this.marks = []; this.muzzle = null; this.side = 1;
-    this.beamFx = null; this.laserFx = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.auto = null; this.junk = null; this.junkT = 0;
+    this.beamFx = null; this.laserFx = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.cargo = null; this.auto = null; this.junk = null; this.junkT = 0;
     this.cool = 0; this.kills = 0;
   }
 
@@ -84,9 +99,52 @@ export class World {
       e.ghosts = [0, 1].map(() => ({ kind: 'ghost', host: e, p: [0, 0, 125], r: 125, t: 0, shield: -1, flash: 0, speed: 0, slot: 0 }));
       this.ents.push(...e.ghosts);
     }
+    if (mode === 'faye') Object.assign(e, { name: 'FAYE · 布雷', short: 'FAYE', hp: 8, max: 8, shield: -1, state: 'lay', stT: 2.5, laid: 0, barkT: 2 });
     this.ents.push(e);
+    if (mode === 'vesper') { Object.assign(e, { name: 'VESPER · 主星', short: 'VESPER', vesper: true, hp: 18, max: 18, ph: -1, barkT: 2 }); this.vesperPhase(e, 0); }
   }
-  bark(e, who, zh, gap = 3) { if (e.barkT > 0) return; e.barkT = gap; this.g.say(who, '', zh); }
+  // VESPER moves on to the next borrowed routine: whatever the last one left flying is cleared away.
+  vesperPhase(e, i) {
+    const g = this.g, first = e.ph < 0;
+    this.ents = this.ents.filter((x) => x.kind !== 'drone' && x.kind !== 'ghost' && x.kind !== 'mine'); this.tune = null; e.ghosts = null;
+    e.ph = i; e.mode = V_PH[i]; e.label = null; e.labelHot = false; e.shield = -1; e.state = null; e.shown = false; e.warned = false;
+    const m = e.mode;
+    if (m === 'alice') Object.assign(e, { lens: 'shut', lensT: 3.5, shots: 0, fireT: 4 });
+    if (m === 'betty') Object.assign(e, { shield: 0, shT: 4, fireT: 2 });
+    if (m === 'cora') Object.assign(e, { state: 'launch', stT: 2, fireT: 6 });
+    if (m === 'doris') Object.assign(e, { state: 'think', stT: 5, col: Math.random() * 3 | 0 });
+    if (m === 'elsie') { Object.assign(e, { slot: 1, shufT: 0, fireT: 4 }); e.ghosts = [0, 1].map(() => ({ kind: 'ghost', host: e, p: e.p.slice(), r: e.r, t: 0, shield: -1, flash: 0, speed: 0, slot: 0 })); this.ents.push(...e.ghosts); }
+    if (m === 'faye') Object.assign(e, { state: 'lay', stT: 2, laid: 0 });
+    e.name = `VESPER · 主星 · ${i + 1}/6 ${V_ZH[i]}`;
+    if (!first) { g.audio.relay(true); g.tear(0.25); g.setBanner(`VESPER 换招 ${i + 1}/6：${V_ZH[i]}`); e.barkT = 0; this.bark(e, 'VESPER', one(V_BARK.sw), 4); }
+  }
+  bark(e, who, zh, gap = 3) {
+    if (e.barkT > 0) return; e.barkT = gap;
+    if (e.vesper && who !== 'ЗАРЯ' && who !== 'МИРА' && who !== 'VESPER') { who = 'VESPER'; zh = one(V_BARK[e.mode] || V_BARK.hit); }
+    this.g.say(who, '', zh);
+  }
+  // Mines come as a string on one cable. Only one of them is live at a time, and the live one walks along the string:
+  // hit the live one and the whole string goes up; hit a dead one and it snaps off the cable and comes straight at you.
+  spawnMine(o = {}) {
+    const p = o.from ? o.from.slice() : v3.scale(coneDir(0.3), 95);
+    const ch = o.chain || { m: [], lit: 0, t: 0.9, tgt: o.tgt || 'ship' };
+    const e = { kind: 'mine', p, d: [0, 0, -1], tgt: ch.tgt, speed: o.speed ?? 6.5, shield: -1, flash: 0, t: rnd(0, 6), ch };
+    ch.m.push(e); this.ents.push(e); return ch;
+  }
+  spawnChain(n, o = {}) {
+    const c0 = v3.scale(coneDir(0.26), 95), a = rnd(0, 6.28), ax = [Math.cos(a) * 7, Math.sin(a) * 7, 0];
+    let ch = null;
+    for (let i = 0; i < n; i++) ch = this.spawnMine({ ...o, chain: ch || undefined, from: v3.add(c0, v3.scale(ax, i - (n - 1) / 2)) });
+    return ch;
+  }
+  // the live mine was hit (or the string touched something): it goes off one after another along the cable
+  blowChain(ch, hit) {
+    ch.dead = true; let k = 0;
+    for (const m of ch.m) { m.fuse = 0.09 * k++; m.ch = null; m.blown = true; }
+    if (hit) { this.g.setBanner(`一串 ${ch.m.length} 颗 —— 全响了`); this.g.audio.relay(true); }
+  }
+  // The supply rocket we shepherd through the minefield: it flies ahead of us and cannot defend itself.
+  spawnCargo() { this.cargo = { p: [0, -2, 26], hp: 3, t: 0, prog: 0, flash: 0, mineT: 3, lost: 0, done: false }; }
   spawnFlak(from) { this.ents.push({ kind: 'flak', p: from.slice(), d: v3.scale(v3.norm(from), -1), speed: 27, fuse: rnd(4.5, 8), shield: -1, flash: 0 }); }
   spawnLaser(color) { const l = { color, t: 0, dur: 3.4, ang: rnd(-0.5, 0.5), done: false }; this.lasers.push(l); this.g.audio.sweep(1.6, 300, 1500, 0.08); return l; }
   // A chunk of wreckage holding station ahead of us on the track, tumbling. It does not come to us:
@@ -126,8 +184,16 @@ export class World {
     if (!e && v && !v.docked) { const vp = this.vesperPos(); if (Math.acos(clamp(v3.dot(v3.norm(vp), dirW), -1, 1)) < 0.07) this.hitVesper(); }
     if (!e) return;                                        // a miss is just a line of light going nowhere
     const was = this.ents.includes(e);
-    if (this.damage(e)) { g.shake = Math.min(1, g.shake + 0.08); if (was && !this.ents.includes(e)) { g.shake = Math.min(1, g.shake + 0.14); this.blasts.push({ p: to, t: 0, dur: 0.9, R: 10, own: true }); g.blastNear(to, 6e5); } }
+    if (this.damage(e)) { g.shake = Math.min(1, g.shake + 0.08); if (was && !this.ents.includes(e)) { g.shake = Math.min(1, g.shake + 0.14); this.blasts.push({ p: to, t: 0, dur: 0.9, R: 10, own: true }); this.closeKill(e, to); } }
     else this.blasts.push({ p: to, t: 0, dur: 0.3, R: 3, own: true, weak: true });   // wrong phase: the shield shrugs it off
+  }
+
+  // Shooting something down right on top of us is not free: the blast and the fragments still arrive.
+  closeKill(e, p) {
+    const g = this.g, d = v3.len(p), live = e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'mine';
+    if (!live || d > 15) { g.blastNear(p, 6e5); return; }
+    const k = 1 - d / 15;                                          // 150 m and closer: it hurts, more the closer it was
+    g.hullHit(Math.round(2 + 7 * k), p, 8e5 + 1.4e6 * k); g.setBanner(`近炸 ${(d * 10).toFixed(0)} 米 —— 太近了，下次早点打`);
   }
 
   // World-space burst: fast sparks, slow embers, tumbling debris.
@@ -161,14 +227,28 @@ export class World {
   damage(e) {
     const g = this.g;
     if (e.shield >= 0 && e.shield !== g.phase) { e.flash = 0.4; g.mismatch(e.shield); if (e.mode === 'betty') this.bark(e, 'BETTY', one(BARK.betty.wrong), 5); return false; }
+    if (e.kind === 'mine' && e.blown) return false;
+    if (e.kind === 'mine' && e.ch) {
+      const ch = e.ch, live = ch.m[ch.lit % ch.m.length] === e;
+      if (live) { this.blowChain(ch, true); return true; }
+      ch.m.splice(ch.m.indexOf(e), 1); if (ch.lit >= ch.m.length) ch.lit = 0;   // a dead one: it snaps off and rushes
+      e.ch = null; e.rush = true; e.speed *= 2.6; e.flash = 0.5; g.audio.tick(); g.setBanner('打的是哑的 —— 它断线冲过来了，补一枪');
+      return false;
+    }
+    if (e.kind === 'boss' && e.mode === 'elsie' && e.shuf) { e.flash = 0.2; g.setBanner('换位中打不着 —— 盯住真的那个'); return false; }
     if (e.kind === 'junk' && e.big) { e.flash = 0.4; g.audio.tick(); g.setBanner('太大，打不碎 —— 空格 + W/A/S/D 平移躲开'); return false; }
     if (e.kind === 'ghost') { // an echo of the jammer: nothing there
-      e.flash = 0.4; e.host.reshuffle = true; g.audio.tick(); g.setBanner('假的 —— 看炮弹是从哪一个身上出来的');
+      if (e.host.shuf) { e.flash = 0.2; return false; }
+      e.flash = 0.4; e.host.reshuffle = true; e.host.punish = 2; g.audio.tick(); g.setBanner('假的 —— 她还你两发，再换一次位');
       e.host.barkT = 0; const zr = Math.random() < 0.5; this.bark(e.host, zr ? 'ЗАРЯ' : 'ELSIE', zr ? '穿过去了！那是空的，别浪费电。' : '假的不会开火。', 4);
       return false;
     }
     if (e.kind === 'boss' && ((e.mode === 'cora' && e.state !== 'open') || (e.mode === 'doris' && e.state !== 'open'))) {
       e.flash = 0.4; g.audio.tick(); g.setBanner(e.mode === 'cora' ? '无人机挡着 —— 先调波形关掉它们' : '镜面合着 —— 等光穿过去');
+      return false;
+    }
+    if (e.kind === 'boss' && e.mode === 'faye' && e.state !== 'doze') {
+      e.flash = 0.4; g.audio.tick(); g.setBanner('她醒着，壳合着 —— 先清雷，等她停下');
       return false;
     }
     if (e.kind === 'boss' && e.mode === 'alice' && e.lens !== 'open') {
@@ -180,13 +260,16 @@ export class World {
       e.hp -= g.diff ? g.diff.hit : 1; e.flash = 0.25;
       if (e.mode === 'alice' && e.hp > 0) { e.barkT = 0; this.bark(e, 'ALICE', e.hp <= 2 ? '胶卷快见底了，最后这张必须出片！' : e.hp % 2 ? '哎镜头歪了！这张得重新对焦！' : '别碰镜头，指纹很难擦的！', 2.5); } this.boom(e.p, 0.5, g.th.hot); g.audio.explosion(0.3);
       if (BARK[e.mode] && e.hp > 0) { e.barkT = 0; const B = BARK[e.mode]; this.bark(e, e.mode === 'elsie' ? 'ELSIE' : e.short, e.hp <= 2 && B.low ? B.low : one(B.hit || B.any), 2.5); }
-      if (e.mode === 'elsie') e.reshuffle = true;
+      if (e.mode === 'elsie') { e.reshuffle = true; e.hits = (e.hits || 0) + 1; }
+      if (e.vesper && e.hp > 0) { const ph = Math.min(5, Math.floor((e.max - e.hp) / 3 + 1e-6)); if (ph !== e.ph) this.vesperPhase(e, ph); }
       if (e.hp > 0) return true;
+      if (e.vesper) g.say('VESPER', '', V_BARK.dead); else
       if (BARK[e.mode]) g.say(e.mode === 'elsie' ? 'ELSIE' : e.short, '', BARK[e.mode].dead);
-      if (e.mode === 'cora' || e.mode === 'elsie') { this.ents = this.ents.filter((x) => x.kind !== 'drone' && x.kind !== 'ghost'); this.tune = null; }
+      if (e.vesper || e.mode === 'faye') this.ents = this.ents.filter((x) => x.kind !== 'mine');
+      if (e.mode === 'cora' || e.mode === 'elsie' || e.vesper) { this.ents = this.ents.filter((x) => x.kind !== 'drone' && x.kind !== 'ghost'); this.tune = null; }
       for (let k = 0; k < 4; k++) this.boom(v3.add(e.p, [rnd(-6, 6), rnd(-4, 4), rnd(-3, 3)]), 1.3, k % 2 ? '#ffffff' : g.th.hot);
       this.blasts.push({ p: e.p.slice(), t: 0, dur: 1.4, R: 22, own: false });
-      g.shake = 1; g.flash = 0.8; g.audio.explosion(1); g.setBanner(e.mode === 'alice' ? 'ALICE 已瘫痪' : e.short ? `${e.short} 已瘫痪` : '入侵者已摧毁'); g.blastNear(e.p, 5e6); this.blindT = 0;
+      g.shake = 1; g.flash = 0.8; g.audio.explosion(1); g.setBanner(e.vesper ? 'VESPER 火控离线' : e.mode === 'alice' ? 'ALICE 已瘫痪' : e.short ? `${e.short} 已瘫痪` : '入侵者已摧毁'); g.blastNear(e.p, 5e6); this.blindT = 0;
     }
     const i = this.ents.indexOf(e); if (i >= 0) this.ents.splice(i, 1);
     this.kills++;
@@ -200,7 +283,7 @@ export class World {
     const g = this.g, v = this.vesper;
     if (!v || v.docked) return;
     v.hp -= 34; g.vesper.state = 'ALERT'; g.vesperT = 3;
-    g.say('ЗАРЯ', 'Stop! Do not fire on her — she is not the enemy!', '住手！别朝她开火——她不是敌人！');
+    g.say('ЗАРЯ', '', v.hp > 0 ? '住手！别打她本人——她的核心挨不了三下！' : '……');
     if (v.hp <= 0) g.die('alone');
   }
 
@@ -298,15 +381,37 @@ export class World {
         }
         if (e.mode === 'elsie') { // the jammer: three of her on the scope, one real. Only the real one launches anything
           e.barkT -= dt;
-          const YAW = [-0.3, 0, 0.3], place = (x, s) => { x.p = v3.scale(angDir(YAW[s] + Math.sin(e.t * 0.35 + s) * 0.04, 0.06 + Math.cos(e.t * 0.5 + s * 2) * 0.08), e.r); };
-          if ((e.shufT -= dt) <= 0 || e.reshuffle) {
-            e.reshuffle = false; e.shufT = rnd(8, 11); const o = [0, 1, 2].sort(() => Math.random() - 0.5);
-            e.slot = o[0]; e.ghosts.forEach((gh, i) => { gh.slot = o[i + 1]; }); g.tear(0.3); g.jamT = 1.5; g.audio.sweep(0.3, 1800, 200, 0.08);
+          // Three of her; one is real. Every time she is hit (or you guess wrong) they trade places IN PLAIN SIGHT, like cups on a table:
+          // follow the real one with your eyes. The trades get faster and more numerous as she is worn down. No hits land mid-trade.
+          const E3 = [e, ...e.ghosts];
+          if (e.slotF === undefined || e.ghosts.some((x) => x.slotF === undefined)) { e.slot = 1; e.ghosts[0].slot = 0; e.ghosts[1].slot = 2; for (const x of E3) { x.slotF = x.slot; x.bump = 0; } e.shuf = null; e.shufT = 6; }
+          if (!e.shuf && ((e.shufT -= dt) <= 0 || e.reshuffle)) {
+            const h = e.hits || 0; e.reshuffle = false; e.shufT = rnd(9, 12);
+            e.shuf = { n: Math.min(6, 2 + h), T: Math.max(0.26, 0.62 - 0.06 * h), a: null }; g.audio.sweep(0.3, 1800, 200, 0.08);
           }
-          place(e, e.slot); for (const gh of e.ghosts) { gh.t = e.t; gh.r = e.r; place(gh, gh.slot); }
-          if ((e.fireT -= dt) <= 0) { e.fireT = rnd(3, 4.2); this.spawnWarhead({ from: e.p, speed: 11 }); }
+          if (e.shuf) {
+            const s = e.shuf;
+            if (!s.a) { const sa = Math.random() * 3 | 0, sb = (sa + 1 + (Math.random() * 2 | 0)) % 3; s.sa = sa; s.sb = sb; s.a = E3.find((x) => x.slot === sa); s.b = E3.find((x) => x.slot === sb); s.k = 0; g.audio.tick(); }
+            s.k += dt / s.T; const k = Math.min(1, s.k), ez = k * k * (3 - 2 * k);
+            s.a.slotF = s.sa + (s.sb - s.sa) * ez; s.b.slotF = s.sb + (s.sa - s.sb) * ez; s.a.bump = Math.sin(k * Math.PI) * 0.09; s.b.bump = -s.a.bump;
+            if (k >= 1) { s.a.slot = s.sb; s.b.slot = s.sa; s.a.slotF = s.sb; s.b.slotF = s.sa; s.a.bump = s.b.bump = 0; s.a = null; if (--s.n <= 0) e.shuf = null; }
+          }
+          for (const x of E3) { x.t = e.t; x.r = e.r; x.p = v3.scale(angDir((x.slotF - 1) * 0.3 + Math.sin(e.t * 0.35 + x.slotF) * 0.03, 0.06 + Math.cos(e.t * 0.5) * 0.06 + x.bump), e.r); }
+          if (e.punish && !e.shuf) { e.punish--; this.spawnWarhead({ from: e.p, speed: 12 }); e.fireT = 2.5; }
+          if (!e.shuf && (e.fireT -= dt) <= 0) { e.fireT = rnd(3.4, 4.6); this.spawnWarhead({ from: e.p, speed: 11 }); }
           this.bark(e, 'ELSIE', one(BARK.elsie.any), 9);
-          e.label = '三个里只有一个是真的'; e.labelHot = false;
+          e.label = e.shuf ? '换位中 · 盯住她' : '三个里只有一个是真的'; e.labelHot = !!e.shuf;
+          continue;
+        }
+        if (e.mode === 'faye') { // the minelayer: lays a row with her shell shut, then nods off for a few seconds with it loose
+          e.barkT -= dt; e.stT -= dt;
+          if (e.state === 'lay') {
+            if (e.stT <= 0) {
+              if (e.laid < 4) { if (!e.laid) e.chain = null; e.laid++; e.stT = 1.5; e.chain = this.spawnMine({ chain: e.chain || undefined, from: v3.add(e.p, [(e.laid - 2.5) * 8 + rnd(-2, 2), rnd(-4, 4) - 12, 0]) }); g.audio.launch(); this.bark(e, 'FAYE', one(BARK.faye.lay), 5); }
+              else { e.state = 'doze'; e.stT = 5.5; e.barkT = 0; this.bark(e, 'FAYE', one(BARK.faye.doze), 3); g.audio.relay(false); g.setBanner('她停下了 —— 打'); }
+            }
+          } else if (e.stT <= 0) { e.state = 'lay'; e.laid = 0; e.stT = 2; e.barkT = 0; this.bark(e, 'FAYE', BARK.faye.wake, 3); }
+          e.label = e.state === 'doze' ? `她在打盹 · 打 · ${Math.ceil(e.stT)}` : '她醒着 · 先清雷'; e.labelHot = e.state === 'doze';
           continue;
         }
         if ((e.shT -= dt) <= 0) { e.shT = 5; e.shield = (e.shield + 1 + (Math.random() * 2 | 0)) % 3; g.audio.relay(false); }
@@ -321,6 +426,23 @@ export class World {
         continue;
       }
       const L = v3.len(e.p);
+      if (e.kind === 'mine') {
+        if (e.blown) { if ((e.fuse -= dt) <= 0) { this.remove(e); this.kills++; this.boom(e.p, 0.9, '#ff5a3a'); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 7, own: true }); g.audio.explosion(0.2); if (v3.len(e.p) < 15) this.closeKill(e, e.p); } continue; }
+        const ch = e.ch;
+        if (ch && ch.m[0] === e && (ch.t -= dt) <= 0) { ch.t = 0.9; ch.lit = (ch.lit + 1) % ch.m.length; g.audio.tick(); }   // the live lamp walks along the string
+        const cg = e.tgt === 'cargo' && this.cargo ? this.cargo : null, to = cg ? v3.sub(cg.p, e.p) : v3.scale(e.p, -1), dl = v3.len(to) || 1;
+        // on the cable they keep their spacing and drift as one; a snapped one flies straight in
+        const ctr = ch ? v3.scale(ch.m.reduce((a, m) => v3.add(a, m.p), [0, 0, 0]), 1 / ch.m.length) : e.p;
+        const tc = cg ? v3.sub(cg.p, ctr) : v3.scale(ctr, -1), tl = v3.len(tc) || 1;
+        e.d = ch ? v3.scale(tc, 1 / tl) : v3.scale(to, 1 / dl); e.p = v3.add(e.p, v3.scale(e.d, e.speed * cf * dt));
+        if (dl < (cg ? 3.4 : 3.6) || (ch && tl < 3)) {
+          if (ch) this.blowChain(ch, false);
+          this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.7, R: 8, own: false }); this.boom(e.p, 0.9, '#ff5a3a');
+          if (cg) { cg.hp--; cg.flash = 0.6; g.audio.explosion(0.6); g.shake = Math.min(1, g.shake + 0.3); g.setBanner(cg.hp > 0 ? `补给火箭中雷 —— 还挨得起 ${cg.hp} 下` : '补给火箭被炸毁'); }
+          else { g.hullHit(11, e.p, 1.2e6); g.setBanner('触雷'); }
+        }
+        continue;
+      }
       if (e.kind === 'warhead') {
         // Seeker steers at a limited rate and goes blind in the last stretch: translate out of its
         // path late (SPACE + W/A/S/D) and it flies straight past.
@@ -465,6 +587,19 @@ export class World {
       if (bx.locked && (bx.tick -= dt) <= 0) { bx.tick = 0.25; g.audio.tick(); }
       if (bx.progress >= 1) { bx.done = true; bx.rt = 0; g.audio.relay(true); }
     } else if (bx) bx.rt += dt;   // the arm is hauling it in
+    const cg = this.cargo;
+    if (cg && !cg.done) {
+      cg.t += dt; cg.flash = Math.max(0, cg.flash - dt);
+      cg.p = [Math.sin(cg.t * 0.3) * 5, -2 + Math.cos(cg.t * 0.23) * 3, 22];
+      cg.prog = Math.min(1, cg.prog + dt * g.spd / 55);
+      const mines = this.ents.filter((e) => e.kind === 'mine').length;
+      if (cg.prog < 1 && (cg.mineT -= dt) <= 0) { cg.mineT = rnd(5.5, 7); if (mines < 7) this.spawnChain(3 + (Math.random() * 3 | 0), { tgt: Math.random() < 0.7 ? 'cargo' : 'ship', speed: 7 }); }
+      if (cg.hp <= 0) { // lost: the ground simply sends another one, and the run starts over
+        cg.lost++; cg.hp = 3; cg.prog = 0; cg.mineT = 5; this.ents = this.ents.filter((e) => e.kind !== 'mine');
+        g.say('ЦУП', '', '地面指挥中心：200 OK。补给火箭失联。已补发一枚，工单号顺延。'); g.setBanner('火箭没了 —— 地面补发一枚，重新护送');
+      }
+      if (cg.prog >= 1 && !mines) cg.done = true;
+    }
     const sp = this.supply;
     if (sp) {
       sp.t += dt; sp.p = v3.lerp([25, -90, 70], [0.6, -2.4, 5], eo(sp.t / 6));
@@ -515,6 +650,20 @@ export class World {
         c.fillStyle = '#aaffcc'; c.font = `600 16px ${FONT.gost}`; 
       }
     }
+    if (this.cargo) {
+      const cg = this.cargo, pr = g.proj(cg.p);
+      if (pr.vis) {
+        const ss = clamp(F_MAIN * 5 / pr.z, 30, 420), col = cg.flash > 0 ? '#ffffff' : '#aaffcc';
+        if (!drawSprite(c, 'rocket', pr.x, pr.y, ss)) { c.fillStyle = col; c.beginPath(); c.moveTo(pr.x, pr.y - 12); c.lineTo(pr.x + 8, pr.y + 8); c.lineTo(pr.x - 8, pr.y + 8); c.closePath(); c.fill(); }
+        const hw = ss * 0.42 + 10;
+        c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([10, 6]); c.strokeRect(pr.x - hw, pr.y - hw, hw * 2, hw * 2); c.setLineDash([]);
+        c.fillStyle = col; c.font = `700 15px ${FONT.gost}`; c.textAlign = 'center';
+        c.fillText(`补给火箭 · 还挨得起 ${Math.max(0, cg.hp)} 下`, pr.x, pr.y - hw - 10);
+        c.fillText(cg.done ? '已出雷区' : `雷区 ${Math.round(cg.prog * 100)}%`, pr.x, pr.y + hw + 20);
+        c.strokeStyle = th.dim; c.lineWidth = 1.5; c.strokeRect(pr.x - 70, pr.y + hw + 28, 140, 8); c.fillRect(pr.x - 68, pr.y + hw + 30, 136 * cg.prog, 4);
+        c.textAlign = 'left';
+      }
+    }
     // the wreck, and the manipulator arm (a real 3-D arm in the ship's own frame) taking it
     const bx = this.box;
     if (bx) {
@@ -555,13 +704,13 @@ export class World {
     for (let e of this.ents) {
       const pr = g.proj(e.p);
       if (!pr.vis || pr.x < R.x - 40 || pr.x > R.x + R.w + 40 || pr.y < R.y - 40 || pr.y > R.y + R.h + 40) {
-        if (e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk') { // off-screen threat: a boxed arrow at the edge, with its range
+        if (e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk' || e.kind === 'mine') { // off-screen threat: a boxed arrow at the edge, with its range
           const b = quat.rotInv(g.body.q, e.p), an = Math.atan2(-b[1], b[0]), ex = CX + Math.cos(an) * 500, ey = CY + Math.sin(an) * 300;
           const near = v3.len(e.p) < 35, col = near ? (Math.sin(g.time * 18) > 0 ? '#ffffff' : '#ff4030') : th.hot;
           c.strokeStyle = col; c.lineWidth = near ? 3 : 2; c.strokeRect(ex - 20, ey - 20, 40, 40);
           c.save(); c.translate(ex, ey); c.rotate(an); c.fillStyle = col;
           c.beginPath(); c.moveTo(14, 0); c.lineTo(-8, -9); c.lineTo(-8, 9); c.closePath(); c.fill(); c.restore();
-          c.fillStyle = col; c.font = `700 13px ${FONT.mono}`; c.textAlign = 'center'; c.fillText(`${e.kind === 'warhead' ? '导弹' : e.kind === 'junk' ? '太空杂物' : '炮弹'} ${(v3.len(e.p) * 10).toFixed(0)} m`, ex, ey + 36); c.textAlign = 'left';
+          c.fillStyle = col; c.font = `700 13px ${FONT.mono}`; c.textAlign = 'center'; c.fillText(`${e.kind === 'warhead' ? '导弹' : e.kind === 'junk' ? '太空杂物' : e.kind === 'mine' ? '雷' : '炮弹'} ${(v3.len(e.p) * 10).toFixed(0)} m`, ex, ey + 36); c.textAlign = 'left';
         }
         continue;
       }
@@ -598,8 +747,9 @@ export class World {
       } else if (e.kind === 'boss' || e.kind === 'ghost') {
         const me = e, bs = clamp(F_MAIN * 2.6 / pr.z, 8, 110); e = me.host || me;   // an echo is drawn exactly like the real one
         const lit = e.mode === 'cora' || e.mode === 'doris' ? e.state === 'open' : false;
-        const gcol = e.mode === 'elsie' ? '#d8d0e0' : lit ? '#ffffff' : e.mode === 'doris' ? (e.shown || e.state === 'beam' ? PHASE[e.col].col : '#3a2a20') : e.mode === 'cora' ? '#3a2a20' : e.shield >= 0 ? PHASE[e.shield].col : '#ffffff';
-        if (drawSprite(c, 'intruder', pr.x, pr.y, bs * 7.2, Math.sin(e.t * 0.4) * 0.12, e.flash > 0.12 ? 0.55 : 1)) {
+        const gcol = e.mode === 'elsie' ? '#d8d0e0' : e.mode === 'faye' ? (e.state === 'doze' ? '#ffffff' : '#3a2a20') : lit ? '#ffffff' : e.mode === 'doris' ? (e.shown || e.state === 'beam' ? PHASE[e.col].col : '#3a2a20') : e.mode === 'cora' ? '#3a2a20' : e.shield >= 0 ? PHASE[e.shield].col : '#ffffff';
+        const lit2 = e.mode === 'faye' && e.state === 'doze';
+        if (drawSprite(c, e.vesper ? 'vesper' : 'intruder', pr.x, pr.y, bs * (e.vesper ? 9 : 7.2), Math.sin(e.t * 0.4) * 0.12, e.flash > 0.12 ? 0.55 : 1)) {
           // the lens takes the colour of the shield it is running
           c.globalCompositeOperation = 'lighter'; const eg = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, bs * 0.55);
           const open = e.mode === 'alice' && e.lens === 'open', chg = open ? 1 - e.lensT / 3.4 : 0;
@@ -618,6 +768,16 @@ export class World {
         }
         else if (e.label) { c.fillStyle = e.labelHot ? '#ffffff' : th.dim; c.font = `700 15px ${FONT.gost}`; c.fillText(e.label, pr.x, pr.y + bs * 2.6 + 22); }
         c.textAlign = 'left'; e = me;
+      } else if (e.kind === 'mine') { // a dark spiked ball with one red lamp
+        s = clamp(F_MAIN * 1.2 / pr.z, 6, 90);
+        c.strokeStyle = th.fg; c.lineWidth = Math.max(1.5, s * 0.08); c.beginPath();
+        for (let k = 0; k < 8; k++) { const a = k * 0.7854 + e.t; c.moveTo(pr.x + Math.cos(a) * s * 0.5, pr.y + Math.sin(a) * s * 0.5); c.lineTo(pr.x + Math.cos(a) * s * 0.95, pr.y + Math.sin(a) * s * 0.95); }
+        c.stroke();
+        c.fillStyle = '#15100e'; c.beginPath(); c.arc(pr.x, pr.y, s * 0.58, 0, 7); c.fill(); c.stroke();
+        const live = e.ch && e.ch.m[e.ch.lit % e.ch.m.length] === e; e.live = live;
+        if (e.ch) { const i = e.ch.m.indexOf(e), nx = e.ch.m[i + 1], q = nx && g.proj(nx.p); if (q && q.z > 0.5) { c.strokeStyle = 'rgba(255,170,90,0.7)'; c.lineWidth = Math.max(1.5, s * 0.05); c.setLineDash([8, 6]); c.beginPath(); c.moveTo(pr.x, pr.y); c.lineTo(q.x, q.y); c.stroke(); c.setLineDash([]); } }
+        if (live || (e.rush && Math.sin(g.time * 22) > 0)) { c.fillStyle = e.rush ? '#ffffff' : '#ff4030'; c.beginPath(); c.arc(pr.x, pr.y, Math.max(3, s * 0.26), 0, 7); c.fill(); }
+        if (live) { c.strokeStyle = '#ff4030'; c.lineWidth = 2.5; c.beginPath(); c.arc(pr.x, pr.y, s * (1.25 + 0.2 * Math.sin(g.time * 10)), 0, 7); c.stroke(); }
       } else if (e.kind === 'junk') {
         s = clamp(F_MAIN * (e.big ? 2.6 : 1.5) / pr.z, 7, 150);
         drawJunk3D(c, pr.x, pr.y, s, e.rot, e.seed);
@@ -635,13 +795,13 @@ export class World {
       }
       // Detection box: everything that can hit the hull gets a labelled frame (class, confidence, range),
       // the way a vision model marks what it has found. Amber while far, red and blinking when close.
-      const boxed = e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk';
+      const boxed = e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk' || (e.kind === 'mine' && (e.live || e.rush));
       if (boxed) {
-        const near = pr.z < (e.kind === 'warhead' ? 35 : e.kind === 'junk' ? 26 : 22), hw = Math.max(26, s + 14), blink = near && Math.sin(g.time * 18) > 0;
+        const near = e.kind === 'mine' ? (e.tgt === 'cargo' && this.cargo ? v3.len(v3.sub(this.cargo.p, e.p)) < 22 : pr.z < 26) : pr.z < (e.kind === 'warhead' ? 35 : e.kind === 'junk' ? 26 : 22), hw = Math.max(26, s + 14), blink = near && Math.sin(g.time * 18) > 0;
         const col = near ? (blink ? '#ffffff' : '#ff4030') : th.fg;
         e.cf = e.cf || 0.72 + Math.random() * 0.1;
         const conf = Math.min(0.99, e.cf + (1 - Math.min(1, pr.z / 110)) * 0.2);
-        const lab = `${e.kind === 'warhead' ? '导弹' : e.kind === 'junk' ? (e.big ? '太空杂物·大' : '太空杂物') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
+        const lab = `${e.kind === 'warhead' ? '导弹' : e.kind === 'junk' ? (e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
         c.strokeStyle = col; c.lineWidth = near ? 3.5 : 2; c.strokeRect(pr.x - hw, pr.y - hw, hw * 2, hw * 2);
         c.font = `700 14px ${FONT.mono}`; c.textAlign = 'left';
         const tw = c.measureText(lab).width + 12;
@@ -661,6 +821,7 @@ export class World {
         if (e.hint) { tag = `按 ${e.shield + 1}`; tcol = PHASE[e.shield].col; }
       }
       else if (e.kind === 'warhead' && pr.z < 35) { tag = '躲'; tcol = '#ffffff'; }
+      else if (e.kind === 'mine') { if (e.live || e.rush) { tag = e.rush ? '补一枪' : '活引信 · 打这颗'; tcol = '#ffffff'; } else if (e.ch) { tag = '哑雷 · 别打'; tcol = th.dim; } }
       else if (e.kind === 'junk' && pr.z < 40) { tag = e.grab ? '打掉' : e.big ? '躲' : '打掉或躲'; tcol = '#ffffff'; }
       if (tag) { c.fillStyle = tcol; c.font = `700 20px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(tag, pr.x, pr.y + s + 36); c.textAlign = 'left'; }
       if (e === locked) { // fire-control lock: a click anywhere near here will be fused on this target

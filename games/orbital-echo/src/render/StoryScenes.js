@@ -5,6 +5,7 @@
 import { W, H, FONT } from '../config.js';
 import { drawAvatar } from './AvatarRenderer.js';
 import { drawDemo } from './Demos.js';
+import { drawPhoto, hasPhoto } from './Photos.js';
 import { drawSprite } from './Sprites.js';
 
 const K = '#0b0706', CR = '#e9dcc0', RD = '#d8321c', AM = '#ffc878';
@@ -87,6 +88,11 @@ export function drawTitle(c, t, g) {
     T(c, g.DIFFS[g.diffI].note + '　·　← → 或点击切换', W - 60, y0 + 88, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
   }
   T(c, '游戏中按 P：暂停 / 设置（音量、音乐、难度）', W - 60, 976, 22, AM, 'right', FONT.gost, '600');
+  if (g && g.cleared) { // the story has been finished once: the free watch can be entered straight from here
+    const r = g.freeRect = { x: W - 520, y: 118, w: 460, h: 64 };
+    c.fillStyle = 'rgba(11,7,6,0.85)'; c.fillRect(r.x, r.y, r.w, r.h); c.strokeStyle = AM; c.lineWidth = 3; c.strokeRect(r.x, r.y, r.w, r.h);
+    T(c, '自由值班 · 按 F 或点这里', r.x + r.w / 2, r.y + 43, 30, AM, 'center', FONT.gost, '700');
+  }
   T(c, '你是这艘船上的导航智能体。操作在第一班里会教。', 66, 962, 22, 'rgba(233,220,192,0.7)', 'left', FONT.gost, '500');
   stripes(c, 0, H - 96, W, 40, -t * 60, RD);
   c.textAlign = 'left';
@@ -219,7 +225,7 @@ export function busScene(g, p, dir) {
   const msgs = [];
   const face = { zarya: 'CALM', mira: 'CALM', vesper: 'CALM' };
   const board = g.board || (g.board = { date: g.dateParts().join('/'), shift: '', title: '', tasks: [], notes: [], t: -9 });
-  let now = 0, cur = null, vote = null, portrait = 'zarya', hits = [], started = false, fxLine = null, fxT = 0;
+  let now = 0, cur = null, vote = null, portrait = 'zarya', hits = [], started = false, fxLine = null, fxT = 0, pic = null, picT = 0, picN = 0;
   g.votes = g.votes || {};
 
   const sc = {
@@ -303,6 +309,8 @@ export function busScene(g, p, dir) {
     if (m.who !== 'НАВ') g.say(m.who, m.en, m.zh); else g.audio.tick();
     if (o.fx === 'shake') g.audio.explosion(0.35); else if (o.fx === 'flash' || o.card) g.audio.relay(true);
     fxLine = o.fx || o.card ? m : fxLine; fxT = now;
+    // a photo off the cameras stays up while it is being talked about: until a card, a demo, { pic: false }, or six lines on
+    if (o.pic !== undefined) { pic = o.pic && hasPhoto(o.pic) ? o.pic : null; picT = now; picN = 0; } else if (o.card || o.demo || ++picN > 6) pic = null;
   }
   function addReact(m, who, e) {
     let r = m.reacts.find((x) => x.e === e);
@@ -584,13 +592,14 @@ export function busScene(g, p, dir) {
     if (cur && !cur.cast[0]) { c.fillStyle = 'rgba(11,7,6,0.55)'; c.fillRect(BX, py - 10, BW, ps + 20); }
     c.globalAlpha = 1;
     // the stream, newest at the bottom
-    const demo = cur && cur.o.demo, barTop = H - 150, bot = barTop - 10, top = demo ? 620 : 84;
+    const demo = cur && cur.o.demo, barTop = H - 150, bot = barTop - 10, top = demo || pic ? 636 : 84;
     c.save(); c.beginPath(); c.rect(0, top, BX - 20, bot - top); c.clip();
     let y = bot;
     for (let i = msgs.length - 1; i >= 0 && y > top - 40; i--) { const m = msgs[i]; layout(c, m); y -= m.h; drawMsg(c, m, y, t); }
     c.restore();
     if (y < top) { const gr = c.createLinearGradient(0, top, 0, top + 60); gr.addColorStop(0, K); gr.addColorStop(1, 'rgba(11,7,6,0)'); c.fillStyle = gr; c.fillRect(0, top, BX - 20, 60); }
     if (demo) { const big = demo === 'blueprint'; drawDemo(c, demo, now - cur.t0, SX + (SW - (big ? 1040 : 860)) / 2, 90, big ? 1040 : 860, 510); }
+    if (pic && !demo && !vote) drawPhoto(c, pic, now - picT, SX + (SW - 884) / 2, 90);
     if (fo.card && cur === fxLine) {
       const k = ft * 4, s2 = 0.62 * (1 + (1 - eo(k)) * 1.8);
       c.save(); c.translate(SX + SW / 2, 230); c.scale(s2, s2); c.globalAlpha = clamp(k * 2);
