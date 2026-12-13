@@ -13,57 +13,95 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
-// ---- model: list of quads { p:[4 pts], col:[r,g,b], grid?, two? } in body axes ----
-const HULL_R = 1.7, WING_Z = 5.2, MAST = 4.2, WING_L = 17, WING_W = 2.9, TILT = 0.95;
+// ---- model: list of quads { p:[4 pts], col:[r,g,b], rings?, cells?, two?, flat? } in body axes ----
+const HULL_R = 1.7, WING_Z = 5.2, MAST = 4.2, WING_L = 17, WING_W = 2.9, TILT = 0.95, TAU = 6.2832;
+// generic parts. A frame is { o: origin, a, u, f: three unit axes }.
+const BODY = { o: [0, 0, 0], a: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
+const at = (fr, x, y, z) => [fr.o[0] + fr.a[0] * x + fr.u[0] * y + fr.f[0] * z, fr.o[1] + fr.a[1] * x + fr.u[1] * y + fr.f[1] * z, fr.o[2] + fr.a[2] * x + fr.u[2] * y + fr.f[2] * z];
+function pBox(q, fr, c, h, col, o = {}) {
+  const fc = [[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]];
+  for (const c4 of fc) q.push({ p: c4.map((v) => at(fr, c[0] + v[0] * h[0], c[1] + v[1] * h[1], c[2] + v[2] * h[2])), col, two: true, flat: true, ...o });
+}
+// a cylinder / cone frustum along one of the frame's axes: centre c, radius r0 at the near end and r1 at the far end, half-length hl
+function pCyl(q, fr, c, r0, r1, hl, ax, col, o = {}, n = 12) {
+  const P = (ang, r, t) => { const x = Math.cos(ang) * r, y = Math.sin(ang) * r; return ax === 'f' ? at(fr, c[0] + x, c[1] + y, c[2] + t) : ax === 'o' ? at(fr, c[0] + x, c[1] + t, c[2] + y) : at(fr, c[0] + t, c[1] + x, c[2] + y); };
+  for (let i = 0; i < n; i++) {
+    const a0 = i / n * TAU, a1 = (i + 1) / n * TAU;
+    q.push({ p: [P(a0, r0, -hl), P(a1, r0, -hl), P(a1, r1, hl), P(a0, r1, hl)], col, two: true, flat: true, ...o });
+    if (r1 > 0.02) q.push({ p: [P(0, 0, hl), P(a0, r1, hl), P(a1, r1, hl), P(a1, r1, hl)], col: col.map((v) => v * 0.82), two: true, flat: true, cap: true, ...o });
+    if (r0 > 0.02) q.push({ p: [P(0, 0, -hl), P(a0, r0, -hl), P(a1, r0, -hl), P(a1, r0, -hl)], col: col.map((v) => v * 0.7), two: true, flat: true, cap: true, ...o });
+  }
+}
 function buildModel() {
   const q = [];
   const quad = (a, b, c, d, col, o = {}) => q.push({ p: [a, b, c, d], col, ...o });
-  // hull cylinder from z=-4 to z=9
-  for (let i = 0; i < 16; i++) {
-    const a0 = i / 16 * 6.2832, a1 = (i + 1) / 16 * 6.2832, P = (a, z) => [Math.cos(a) * HULL_R, Math.sin(a) * HULL_R, z];
-    quad(P(a0, -4), P(a1, -4), P(a1, 9), P(a0, 9), i % 4 === 1 ? [150, 150, 146] : [214, 212, 204], { rings: 6 });
-  }
+  const HW = [222, 220, 212], HG = [168, 168, 164], HD = [92, 94, 98], FOIL = [196, 150, 60];
+  // pressurised hull: 24-sided, in three sections with darker joint rings, a tapered nose and a service section aft
+  const N = 24, ring = (z0, z1, r0, r1, colA, colB, o) => { for (let i = 0; i < N; i++) { const a0 = i / N * TAU, a1 = (i + 1) / N * TAU, P = (a, z, r) => [Math.cos(a) * r, Math.sin(a) * r, z]; quad(P(a0, z0, r0), P(a1, z0, r0), P(a1, z1, r1), P(a0, z1, r1), i % 6 === 2 ? colB : colA, o); } };
+  ring(-3.2, 1.0, HULL_R, HULL_R, HW, HG, { rings: 4 }); ring(1.0, 1.25, HULL_R + 0.1, HULL_R + 0.1, HD, HD, {});
+  ring(1.25, 5.4, HULL_R, HULL_R, HW, HG, { rings: 4 }); ring(5.4, 5.65, HULL_R + 0.1, HULL_R + 0.1, HD, HD, {});
+  ring(5.65, 8.4, HULL_R, HULL_R, HW, HG, { rings: 3 }); ring(8.4, 9.4, HULL_R, 1.05, HG, HG, {}); ring(9.4, 9.9, 1.05, 0.95, HD, HD, {});       // nose taper and docking collar
+  ring(-4.6, -3.2, 1.25, HULL_R, FOIL, FOIL, { rings: 3 }); ring(-5.5, -4.6, 0.55, 0.95, HD, HD, {});                                             // service module in gold foil, engine bell
+  for (const [z, r] of [[9.9, 0.95], [-5.5, 0.55]]) for (let i = 0; i < N; i++) { const a0 = i / N * TAU, a1 = (i + 1) / N * TAU; quad([0, 0, z], [Math.cos(a0) * r, Math.sin(a0) * r, z], [Math.cos(a1) * r, Math.sin(a1) * r, z], [Math.cos(a1) * r, Math.sin(a1) * r, z], z > 0 ? [60, 62, 66] : [30, 30, 34], { two: true, flat: true, cap: true }); }
+  // portholes, handrails, a hatch
+  for (const sd of [-1, 1]) for (const z of [2.4, 3.6, 6.6]) pCyl(q, BODY, [sd * (HULL_R + 0.02), 0.55, z], 0.2, 0.2, 0.04, 'a', [40, 70, 110], {}, 8);
+  for (const a of [0.6, 2.54]) for (const [z0, z1] of [[1.6, 5.0], [5.9, 8.1], [-2.8, 0.6]]) pBox(q, BODY, [Math.cos(a) * (HULL_R + 0.12), Math.sin(a) * (HULL_R + 0.12), (z0 + z1) / 2], [0.035, 0.035, (z1 - z0) / 2], [200, 170, 80]);
+  pCyl(q, BODY, [0, HULL_R + 0.04, 3.2], 0.5, 0.5, 0.06, 'o', HD, {}, 10);
+  // antennas: a high-gain dish on a boom aft, a whip forward
+  pCyl(q, BODY, [0.9, HULL_R + 0.9, -2.4], 0.05, 0.05, 0.9, 'o', HG, {}, 6); pCyl(q, BODY, [0.9, HULL_R + 1.9, -2.4], 0.2, 1.0, 0.22, 'o', [236, 236, 230], {}, 14);
+  pCyl(q, BODY, [-0.7, HULL_R + 0.7, 8.0], 0.03, 0.03, 0.7, 'o', HG, {}, 5);
+  // propellant spheres (as short drums) and RCS quads on the service section
+  for (const a of [0.8, 2.34, 3.9, 5.5]) pCyl(q, BODY, [Math.cos(a) * 1.55, Math.sin(a) * 1.55, -3.9], 0.42, 0.42, 0.42, 'f', [226, 226, 220], {}, 8);
   for (const sd of [-1, 1]) {
-    // mast: a slim box girder out to the wing root
-    const y0 = -0.16, y1 = 0.16, z0 = WING_Z - 0.16, z1 = WING_Z + 0.16, x0 = sd * HULL_R * 0.98, x1 = sd * (MAST + WING_L);
-    quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [120, 122, 124], { two: true });
-    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [96, 98, 100], { two: true });
-    quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [96, 98, 100], { two: true });
+    // mast: a truss girder (three longerons and cross members) out to the wing root and beyond
+    const x0 = sd * HULL_R * 0.98, x1 = sd * (MAST + WING_L), mid = (x0 + x1) / 2, hl = Math.abs(x1 - x0) / 2;
+    for (const [y, z] of [[0.2, WING_Z], [-0.14, WING_Z - 0.2], [-0.14, WING_Z + 0.2]]) pBox(q, BODY, [mid, y, z], [hl, 0.045, 0.045], [128, 130, 134]);
+    for (let k = 0; k < 14; k++) { const x = x0 + (x1 - x0) * (k + 0.5) / 14; pBox(q, BODY, [x, 0.03, WING_Z], [0.03, 0.19, 0.22], [104, 106, 110]); }
+    pCyl(q, BODY, [sd * MAST, 0, WING_Z], 0.34, 0.34, 0.3, 'a', HD, {}, 10);                                                                       // the wing's rotary joint
     // wing: 2 columns x 9 panels about the mast, plane tilted about the mast axis toward the sun
-    const cu = Math.cos(TILT), su = Math.sin(TILT), W = (x, w) => [sd * x, su * w, WING_Z + cu * w];
+    const cu = Math.cos(TILT), su = Math.sin(TILT), Wp = (x, w) => [sd * x, su * w, WING_Z + cu * w];
     const holes = sd < 0 ? new Set(['2,0', '3,0', '3,1', '6,1', '7,0']) : new Set(['5,1']);
     for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) {
       if (holes.has(i + ',' + j)) continue;
       const xa = MAST + i * WING_L / 9 + 0.08, xb = MAST + (i + 1) * WING_L / 9 - 0.08, wa = j ? 0.22 : -WING_W, wb = j ? WING_W : -0.22;
-      quad(W(xa, wa), W(xb, wa), W(xb, wb), W(xa, wb), [18, 30, 62], { two: true, cells: true, back: [150, 120, 70] });
+      quad(Wp(xa, wa), Wp(xb, wa), Wp(xb, wb), Wp(xa, wb), [22, 38, 84], { two: true, cells: true, back: [150, 120, 70] });
     }
-    // radiator: a white panel standing off the hull aft of the wing
-    quad([sd * 1.75, -0.2, 0.2], [sd * 4.6, -0.5, 0.2], [sd * 4.6, -0.5, 2.6], [sd * 1.75, -0.2, 2.6], [232, 232, 228], { two: true, rings: 5 });
-    // thruster quad housing just ahead of the camera
-    const tx = sd * 4.75;   // thruster quad: a small block on the mast
-    quad([tx, 0.5, 4.7], [tx + sd * 0.5, 0.5, 4.7], [tx + sd * 0.5, 0.5, 5.3], [tx, 0.5, 5.3], [70, 72, 74], { two: true });
-    quad([tx, 0.16, 4.7], [tx + sd * 0.5, 0.16, 4.7], [tx + sd * 0.5, 0.5, 4.7], [tx, 0.5, 4.7], [92, 94, 96], { two: true });
+    // radiator: two white folding panels standing off the hull aft of the wing
+    quad([sd * 1.75, -0.2, 0.2], [sd * 4.6, -0.5, 0.2], [sd * 4.6, -0.5, 1.35], [sd * 1.75, -0.2, 1.35], [234, 234, 230], { two: true, rings: 4 });
+    quad([sd * 1.75, -0.2, 1.45], [sd * 4.6, -0.5, 1.45], [sd * 4.6, -0.5, 2.6], [sd * 1.75, -0.2, 2.6], [234, 234, 230], { two: true, rings: 4 });
+    // thruster quad: a block on the mast with four nozzles
+    pBox(q, BODY, [sd * 5.0, 0.33, 5.0], [0.26, 0.2, 0.3], [78, 80, 84]);
+    for (const [ax, dx, dy, dz] of [['a', sd * 0.34, 0, 0], ['o', 0, 0.3, 0], ['f', 0, 0, 0.4], ['f', 0, 0, -0.4]]) pCyl(q, BODY, [sd * 5.0 + dx, 0.33 + dy, 5.0 + dz], 0.07, 0.13, 0.1, ax, [48, 48, 52], {}, 6);
+    pCyl(q, BODY, [sd * 1.5, -0.9, -3.6], 0.1, 0.16, 0.14, 'a', [48, 48, 52], {}, 6);
   }
-  // end caps, so the hull is a closed can from any angle
-  for (const z of [-4, 9]) for (let i = 0; i < 16; i++) { const a0 = i / 16 * 6.2832, a1 = (i + 1) / 16 * 6.2832; quad([0, 0, z], [Math.cos(a0) * HULL_R, Math.sin(a0) * HULL_R, z], [Math.cos(a1) * HULL_R, Math.sin(a1) * HULL_R, z], [Math.cos(a1) * HULL_R, Math.sin(a1) * HULL_R, z], [176, 174, 168], { two: true, flat: true }); }
   return q;
 }
 const BASE = buildModel();
-// a module is a handful of boxes in its hardpoint's frame (side, out, forward)
-function boxQuads(q, sl, b, lvl) {
-  const [a, o, f, ha, ho, hf, col] = b, F = [0, 0, 1], k = 1.7 * (1 + 0.12 * (lvl - 1));
-  const P = (x, y, z) => add(add(add(sl.p, mul(sl.side, (a + x * ha) * k)), mul(sl.out, (o + y * ho) * k)), mul(F, (f + z * hf) * k));
-  const fc = [[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]];
-  for (const c4 of fc) q.push({ p: c4.map((v) => P(...v)), col, two: true, flat: true, mod: true });
+function partQuads(q, fr, part, k) {
+  if (part[0] === 'box') { const [, a, o, f, ha, ho, hf, col] = part; pBox(q, fr, [a * k, o * k, f * k], [ha * k, ho * k, hf * k], col, { mod: true }); }
+  else { const [, a, o, f, r, hl, ax, col, r1] = part; pCyl(q, fr, [a * k, o * k, f * k], r * k, (r1 ?? r) * k, hl * k, ax, col, { mod: true }, 10); }
 }
+const slotFrame = (sl) => ({ o: sl.p, a: sl.side, u: sl.out, f: [0, 0, 1] });
 let cache = { rev: -1, m: BASE };
 export function shipModel(gear) {
   if (!gear) return BASE;
   if (cache.rev === gear.rev && cache.g === gear) return cache.m;
   const q = BASE.slice();
-  gear.cur.slots.forEach((id, i) => { if (id) for (const b of MODS[id].shape) boxQuads(q, SLOTS[i], b, gear.level(id)); });
+  gear.cur.slots.forEach((id, i) => {
+    const sl = SLOTS[i], fr = slotFrame(sl);
+    pCyl(q, fr, [0, -0.02, 0], 0.62, 0.62, 0.05, 'o', id ? [200, 170, 80] : [70, 72, 76], {}, 10);                // the hardpoint's mounting ring
+    if (id) for (const part of MODS[id].shape) partQuads(q, fr, part, 1.25 * (1 + 0.1 * (gear.level(id) - 1)));
+  });
   cache = { rev: gear.rev, g: gear, m: q };
   return q;
+}
+// one module on its own, turning (for the cards)
+const modCache = {};
+export function drawModule(c, id, cx, cy, F, spin) {
+  const m = modCache[id] || (modCache[id] = (() => { const q = []; for (const part of MODS[id].shape) partQuads(q, { o: [0, -0.7, 0], a: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] }, part, 1); return q; })());
+  const cs = Math.cos(spin), sn = Math.sin(spin), cp = [Math.sin(spin) * 7, 3.2, Math.cos(spin) * 7], w = norm(mul(cp, -1)), r = norm(cross([0, 1, 0], w)), u = cross(w, r);
+  paintModel(c, m, cp, (v) => [dot(v, r), dot(v, u), dot(v, w)], F, cx, cy, norm([r[0] * -0.5 + u[0] * 0.8 - w[0] * 0.5, r[1] * -0.5 + u[1] * 0.8 - w[1] * 0.5, r[2] * -0.5 + u[2] * 0.8 - w[2] * 0.5]), 0.3);
+  void cs; void sn;
 }
 // where the jets are (body axes) and which way each one blows, per side
 export const JET_POS = { '-1': [-5.0, 0.45, 5.0], '1': [5.0, 0.45, 5.0] };
@@ -91,7 +129,7 @@ function paintModel(c, model, cp, camRot, F, cx, cy, sunB, NEAR) {
     const view = sub(cp, f.p[0]), facing = dot(n, view) > 0;
     if (!facing && !f.two) continue;
     if (!facing) n = mul(n, -1);
-    const lit = Math.max(0, dot(n, sunB)), sh = 0.16 + 0.84 * lit;
+    const lit = Math.max(0, dot(n, sunB)), sh = 0.2 + 0.8 * Math.pow(lit, 0.8);
     const base = !facing && f.back ? f.back : f.col;
     out.push({ pc, z: zsum / 4, col: `rgb(${base[0] * sh | 0},${base[1] * sh | 0},${base[2] * sh | 0})`, f, lit, facing });
   }
@@ -101,7 +139,8 @@ function paintModel(c, model, cp, camRot, F, cx, cy, sunB, NEAR) {
   for (const q of out) {
     const s = q.pc.map(P);
     c.fillStyle = q.col; c.beginPath(); c.moveTo(s[0][0], s[0][1]); for (let i = 1; i < 4; i++) c.lineTo(s[i][0], s[i][1]); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(8,8,10,0.55)'; c.lineWidth = 1; c.stroke();
+    if (!q.f.cap) { c.strokeStyle = q.f.flat ? 'rgba(8,8,10,0.38)' : 'rgba(8,8,10,0.55)'; c.lineWidth = q.f.flat ? 0.7 : 1; c.stroke(); }
+    else { c.strokeStyle = q.col; c.lineWidth = 0.6; c.stroke(); }
     const L = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     if (q.f.cells && q.facing) { // cell rows and a busbar
       c.strokeStyle = 'rgba(150,170,210,0.28)'; c.lineWidth = 0.8; c.beginPath();

@@ -76,7 +76,7 @@ export function drawTitle(c, t, g) {
   }
   // difficulty: three boxes, ← → or a click
   if (g && g.DIFFS) {
-    const bw = 190, gap = 14, x0 = W - 60 - 3 * bw - 2 * gap, y0 = 866;
+    const bw = 150, gap = 12, x0 = W - 60 - 4 * bw - 3 * gap, y0 = 866;
     T(c, '难度', x0 - 24, y0 + 38, 30, CR, 'right', FONT.gost, '700');
     g.titleRects = [];
     g.DIFFS.forEach((d, i) => {

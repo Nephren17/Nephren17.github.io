@@ -41,13 +41,15 @@ const g = {
 g.CORRIDOR = 50;
 // Difficulty only moves numbers — the story and the votes are the same on all three.
 //   spd: closing speed of everything inbound   dmg: hull damage taken   charge: laser recharge time   hit: damage a boss takes per hit
+//   rate: how often a boss throws a barrage, how many missiles a salvo holds, how often escorts turn up
 g.DIFFS = [
-  { name: '见习', note: '来袭更慢 · 船体更厚 · 充能更快', spd: 0.8, dmg: 0.6, charge: 0.75, hit: 1.4 },
-  { name: '标准', note: '设计时的手感', spd: 1, dmg: 1, charge: 1, hit: 1 },
-  { name: '困难', note: '来袭更快 · 船体更薄 · 充能更慢', spd: 1.2, dmg: 1.4, charge: 1.25, hit: 0.8 },
+  { name: '剧情', note: '只想看故事：来袭慢、弹幕稀、船体厚', spd: 0.82, dmg: 0.6, charge: 0.8, hit: 1.35, rate: 0.6 },
+  { name: '见习', note: '弹幕和导弹都是全套，但留了余量', spd: 1, dmg: 1, charge: 1, hit: 1, rate: 1 },
+  { name: '普通', note: '来袭更快更密 · 船体更薄', spd: 1.15, dmg: 1.35, charge: 1.1, hit: 0.85, rate: 1.35 },
+  { name: '困难', note: '弹幕翻倍 · 挨不了几下', spd: 1.3, dmg: 1.8, charge: 1.25, hit: 0.7, rate: 1.8 },
 ];
-g.setDiff = (i) => { g.diffI = Math.max(0, Math.min(2, i)); g.diff = g.DIFFS[g.diffI]; try { localStorage.setItem('orbital-echo-diff', String(g.diffI)); } catch (e) { /* storage unavailable */ } };
-{ let d0 = 1; try { const v = Number(localStorage.getItem('orbital-echo-diff')); if (v === 0 || v === 2) d0 = v; } catch (e) { /* default */ } g.diffI = d0; g.diff = g.DIFFS[d0]; }
+g.setDiff = (i) => { g.diffI = Math.max(0, Math.min(3, i)); g.diff = g.DIFFS[g.diffI]; try { localStorage.setItem('orbital-echo-diff2', String(g.diffI)); } catch (e) { /* storage unavailable */ } };
+{ let d0 = 1; try { const v = localStorage.getItem('orbital-echo-diff2'); if (v !== null && +v >= 0 && +v <= 3) d0 = +v; } catch (e) { /* default */ } g.diffI = d0; g.diff = g.DIFFS[d0]; }
 g.gear = new Loadout(g);
 g.world = new World(g);
 g.scenery = new Scenery(g); g.scenery.reset(1);
@@ -94,7 +96,7 @@ g.blastNear = (p, P) => {
   if (kick > 0.08) g.tear(0.15);
   g.audio.explosion(Math.min(1, 0.3 + kick));
 };
-g.hullHit = (dmg, p, strength) => { g.gear.onHit(); g.hull -= dmg * g.diff.dmg * g.gear.st.armorK * (g.run ? g.run.dmgK : 1); g.hullT = g.time; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
+g.hullHit = (dmg, p, strength) => { const b = quat.rotInv(g.body.q, p), ak = g.gear.armorFor(b); g.gear.onHit(b); g.hull -= dmg * g.diff.dmg * ak * (g.run ? g.run.dmgK : 1); g.hullT = g.time; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
 g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner((g.phaseHints || [0, 0, 0])[shield] < 2 ? `相位不对 —— 先按 ${shield + 1}` : '相位不对'); };
 g.die = (why) => {
   if (g.mode !== 'play') return;
@@ -149,7 +151,7 @@ function sim(dt) {
   let sx = 0, sy = 0;
   if (k.Space) { sx = ty; sy = tx; tx = ty = 0; }
   const sv = g.sv, ain = sx || sy;
-  const SV = STRAFE_V * g.gear.st.strafeK;
+  const SV = STRAFE_V * g.gear.st.strafeK * (g.gear.slow ? 0.45 : 1);
   sv[0] += (sx * SV - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
   sv[1] += (sy * SV - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
   const vel = quat.rot(b.q, [sv[0], sv[1], 0]);
@@ -202,10 +204,10 @@ function sim(dt) {
   if (up !== dn) g.thr = Math.max(0, Math.min(THR_MAX, g.thr + (up ? 0.45 : -0.45) * dt));
   else if (Math.abs(g.thr - 0.5) < 0.025) g.thr = 0.5;             // a soft detent at cruise
   if (g.prop <= 0 && g.thr > 0.5) g.thr = 0.5;
-  g.spd += (thrSpd(g.thr) - g.spd) * Math.min(1, dt * 0.9);
+  g.spd += (thrSpd(g.thr) * (g.gear.slow ? 0.3 : 1) - g.spd) * Math.min(1, dt * (g.gear.slow ? 2.5 : 0.9));
   g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * g.gear.st.propK * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
-  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * g.gear.st.chargeK * (g.lowPower ? 1.3 : 1)));   // the laser capacitor takes about 1.3 s to refill
+  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * g.gear.st.chargeK * (g.lowPower ? 1.3 : 1) * (g.world.storm ? 0.4 : 1)));   // the laser capacitor takes about 1.3 s to refill
     if (was && g.charge >= 1) { g.readyT = g.time; g.audio.ready(); } }
   g.gear.update(dt);
   g.world.update(dt);
@@ -281,6 +283,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
   if ((e.code === 'KeyF' || e.code === 'KeyG') && !e.repeat && canAct()) g.gear.use(e.code === 'KeyF' ? 0 : 1);
+  if (e.code === 'KeyV' && !e.repeat && canAct()) g.gear.fireUlt();
   if (e.ctrlKey || e.code.startsWith('Control')) e.preventDefault();          // CTRL is a game key here: no browser shortcuts (where the browser lets us)
   if (e.code === 'KeyX' || e.code === 'ArrowUp') nudgeThr(0.1);                 // also: X / up-arrow and Z / down-arrow step the throttle by 10%
   if (e.code === 'KeyZ' || e.code === 'ArrowDown') nudgeThr(-0.1);
@@ -360,7 +363,7 @@ function menuAdjust(row, d) {
     let i = TRACKS.findIndex((t) => t[0] === g.audio.pick);
     do { i = (i + d + TRACKS.length) % TRACKS.length; } while (TRACKS[i][0] === 'file' && !g.audio.custom);   // "own file" only once one is loaded
     g.audio.setPick(TRACKS[i][0]); if (TRACKS[i][0] !== 'file') g.trackName = '';
-  } else if (key === 'diff') g.setDiff((g.diffI + d + 3) % 3);
+  } else if (key === 'diff') g.setDiff((g.diffI + d + 4) % 4);
   else if (key === 'load') { if (picker.click) picker.click(); }
   else g.audio.setVol(key, Math.round((g.audio.vol[key] + d * 0.05) * 20) / 20);
   g.audio.tick();

@@ -17,6 +17,7 @@ import S7 from './story/ch7.js';
 import S8 from './story/ch8.js';
 import S9 from './story/ch9.js';
 import X from './story/extra.js';
+import EV from './story/events.js';
 
 const Z = 'ЗАРЯ', L = 'МИРА', M = 'ЦУП', V = 'VESPER', SYS = 'SYS', N = 'НАВ';
 
@@ -37,7 +38,7 @@ const clear = () => until((g) => g.world.hostiles() === 0);
 const rsh = () => Math.random() * 3 | 0;
 // Story lines live in ./story/chN.js; the stage script adds what belongs to the staging (task board, cards, effects) by line index.
 const mix = (lines, add) => lines.map((l, i) => (add[i] ? [l[0], l[1], l[2], { ...(l[3] || {}), ...add[i] }] : l));
-function* burst(g, n, gap, o) { for (let i = 0; i < n; i++) { g.world.spawnWarhead(typeof o === 'function' ? o(i) : o); yield wait(gap); } }
+function* burst(g, n, gap, o) { const rk = g.diff.rate || 1; n = Math.max(1, Math.round(n * (rk < 1 ? rk : 1 + (rk - 1) * 0.8))); gap /= Math.max(0.8, rk); for (let i = 0; i < n; i++) { g.world.spawnWarhead(typeof o === 'function' ? o(i) : o); yield wait(gap); } }
 // junk = { every: seconds between pieces of debris, big: share of them too big to shoot }
 function* salvage(g, auto, junk = { every: 4.8, big: 0.35, grab: 3.6 }) {
   g.world.spawnBox(); g.world.auto = auto; g.world.junk = junk;
@@ -66,8 +67,96 @@ const WAVES = {
   swarm: { zh: '无人机群', from: 2, *run(g, d) { g.world.spawnSwarm(4 + Math.min(6, d), d >= 5 ? () => rsh() : -1); yield wait(2); yield* burst(g, 2 + (d >> 1), 2.2, { speed: 10 }); } },
   heavy: { zh: '重型和分裂导弹', from: 2, *run(g, d) { for (let i = 0; i < 3 + (d >> 1); i++) { g.world.spawnWarhead(i % 2 ? { speed: 9, split: true } : { speed: 9, heavy: true, shield: d >= 4 && Math.random() < 0.4 ? rsh() : -1 }); yield wait(Math.max(1.2, 2.4 - 0.1 * d)); } } },
   mines: { zh: '雷串', from: 3, *run(g, d) { for (let i = 0; i < 1 + (d >> 2) + (d > 2 ? 1 : 0); i++) { g.world.spawnChain(3 + Math.min(3, d >> 1), { speed: 6.5 + Math.min(2.5, d * 0.25) }); yield wait(3.5); g.world.spawnWarhead({ speed: 11 }); yield wait(2); } } },
+  guns: { zh: '动能弹和微型导弹', from: 2, *run(g, d) { for (let s = 0; s < 2 + (d >> 1); s++) { const a = [(Math.random() * 2 - 1) * 20, (Math.random() * 2 - 1) * 12, 66]; for (let i = 0; i < 4 + d; i++) { g.world.spawnBolt('slug', a, [Math.random() * 3 - 1.5, Math.random() * 3 - 1.5]); g.audio.launch(); yield wait(0.45); } for (let i = 0; i < 3 + d; i++) { g.world.spawnWarhead({ from: [a[0] + Math.random() * 8 - 4, a[1], a[2]], speed: 14, micro: true }); yield wait(0.25); } yield wait(2.6); } } },
   sweep: { zh: '彩色光扫', from: 3, *run(g, d) { for (let i = 0; i < 2 + (d >> 2); i++) { g.world.spawnLaser(rsh()); yield wait(1.6); g.world.spawnWarhead({ speed: 11, shield: rsh() }); yield wait(Math.max(2.2, 3.6 - 0.12 * d)); } } },
 };
+// ---- events: stretches of flying with no boss in them. k = how hard (1..3) ----
+const rk = (g) => g.diff.rate || 1, rr = (a, b) => a + Math.random() * (b - a);
+const EVENTS = {
+  // a debris field: scrap from every side, some of it too big to shoot
+  debris: { zh: '垃圾带', goal: '穿过垃圾带：小的打掉 · 大的平移躲开', *run(g, k) {
+    const n = Math.round((16 + 6 * k) * rk(g));
+    for (let i = 0; i < n; i++) { g.world.spawnJunk(Math.random() < 0.3 + 0.05 * k); if (i % 4 === 3) g.world.spawnJunk(false); if (k >= 2 && i % 6 === 5) g.world.spawnFlak([rr(-14, 14), rr(-9, 9), 60]); yield wait(Math.max(0.55, 1.25 - 0.12 * k) / Math.max(0.8, rk(g))); }
+  } },
+  // a meteor stream: big rocks to steer around, chips to shoot; later, micro-missiles hiding among them
+  rocks: { zh: '流星群', goal: '穿过流星群：碎石打掉 · 小行星绕开', *run(g, k) {
+    const n = Math.round((16 + 6 * k) * rk(g));
+    for (let i = 0; i < n; i++) { g.world.spawnRock(Math.random() < 0.55); if (i % 3 === 2) g.world.spawnRock(false); if (k >= 2 && i % 5 === 4) for (let j = 0; j < 2 + k; j++) g.world.spawnWarhead({ speed: 14, micro: true }); yield wait(Math.max(0.6, 1.3 - 0.12 * k) / Math.max(0.8, rk(g))); }
+  } },
+  // a battery on the ground: kinetic rounds and energy lances from below, with a volley of micro-missiles between salvos
+  ground: { zh: '地面炮位', goal: '地面炮位开火：动能弹和红圈只能躲 · 导弹打掉', *run(g, k) {
+    const w = g.world, site = () => [rr(-26, 26), -30 - rr(0, 8), 62];
+    for (let s = 0; s < 3 + k; s++) {
+      const a = site(), b = site();
+      g.setBanner(s % 2 ? '炮位齐射 —— 一直平移，别停' : '炮位点射 —— 它瞄的是你刚才的位置');
+      for (let i = 0; i < Math.round((4 + 2 * k) * rk(g)); i++) { w.spawnBolt('slug', i % 2 && k >= 2 ? b : a, [rr(-1.5, 1.5), rr(-1.5, 1.5)]); g.audio.launch(); yield wait(Math.max(0.3, 0.62 - 0.07 * k)); }
+      yield wait(0.8);
+      for (let i = 0; i < k; i++) { w.spawnLance(i % 2 ? b : a, 1.8); yield wait(1.0); }
+      for (let i = 0; i < Math.round((3 + 2 * k) * rk(g)); i++) { w.spawnWarhead({ from: [a[0] + rr(-6, 6), a[1], a[2] + 30], speed: 15, micro: true }); yield wait(0.22); }
+      if (k >= 2) { const gap = (Math.random() * 5 | 0) - 2; for (let i = -4; i <= 4; i++) if (i !== gap && i !== gap + 1) w.spawnBolt('orb', a, [i * 5, rr(-1, 1)]); }
+      yield wait(3.4);
+    }
+  } },
+  // a solar storm. The wind feeds the wings (the capacitor and the sweep recharge far faster), and what it throws at us
+  // comes as figures, one gust at a time: a curtain of aurora in one colour, a wave, a spiral, a flower.
+  storm: { zh: '太阳风暴', goal: '太阳风暴：极光帘切同色穿过 · 粉色等离子从缝里钻 · 电容白送电，V 光扫放开用', *run(g, k) {
+    const w = g.world, pace = 1 / Math.max(0.8, rk(g)), n = 6 + 2 * k;
+    w.storm = { t: 0, a: 0, on: true, pulse: 1 };
+    g.setBanner('太阳风往太阳翼里送电 —— 激光回充加快 · V 光扫几秒一次');
+    yield wait(2.6);
+    for (let s = 0; s < n; s++) {
+      const from = [rr(-6, 6), rr(-4, 4), 74], c = [rr(-5, 5), rr(-3, 3)], fig = s % 4;
+      w.storm.pulse = 1; g.jamT = 1.2; g.tear(0.22); g.audio.sweep(1.3, 160, 880, 0.07);
+      if (fig === 0) {          // a curtain in one colour: be that colour and it passes through; its escorts wear the others
+        const col = rsh(); w.spawnLaser(col); g.setBanner('极光帘 —— 切到同色，穿过去');
+        w.later(1.4, () => { for (let j = 0; j < 2 + k; j++) w.spawnWarhead({ speed: 11, shield: (col + 1 + j) % 3 }); });
+      } else if (fig === 1) {   // a wave with one trough missing
+        const ph = rr(0, 6.28), gap = (Math.random() * 9 | 0) - 4; g.setBanner('等离子浪 —— 找缺口平移过去');
+        for (let i = -6; i <= 6; i++) if (i !== gap && i !== gap + 1) w.spawnBolt('orb', from, [i * 4.6, 3.4 * Math.sin(i * 0.7 + ph)], { speed: 11 });
+      } else if (fig === 2) {   // a spiral, unwinding: slip between two of its arms
+        const a0 = rr(0, 6.28), dir = Math.random() < 0.5 ? 1 : -1; g.setBanner('等离子旋 —— 待在两条旋臂之间');
+        for (let i = 0; i < 17; i++) w.later(i * 0.13, () => { const a = a0 + dir * i * 0.62, r = 3 + i * 0.95; w.spawnBolt('orb', from, [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r], { speed: 12 }); });
+      } else {                  // a four-petalled flower: the heart of a petal is empty
+        const a0 = rr(0, 1.57); g.setBanner('等离子花 —— 钻进花瓣中间的空心');
+        for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283, r = 15 * Math.abs(Math.cos(2 * a)); if (r < 2 && i) continue; w.later((1 - r / 15) * 0.5, () => w.spawnBolt('orb', from, [c[0] + Math.cos(a + a0) * r, c[1] + Math.sin(a + a0) * r], { speed: 11 })); }
+      }
+      if (k >= 2 && s % 2) w.spawnLance([rr(-20, 20), rr(-10, 10), 66], 1.8);
+      yield wait((fig === 1 ? 3.6 : 4.4) * pace);
+    }
+    yield clear();
+    if (w.storm) w.storm.on = false;
+  } },
+  // a re-measurement: hold the waveform on one carrier after another while stray rounds keep coming
+  relay: { zh: '对时', goal: '按住右键调波形', *run(g, k) {
+    g.world.auto = { every: Math.max(2.4, 4 - 0.5 * k), speed: 10 };
+    yield* tune(g, 2 + k);
+    g.world.auto = null;
+  } },
+};
+// a stretch of flying between two pieces of story: a few waves, with a line said over each
+function* leg(g, d, kinds, name, lines = []) {
+  g.setBanner(name);
+  for (let w = 0; w < kinds.length; w++) {
+    const W = WAVES[kinds[w]];
+    g.setGoal(`${name} · 第 ${w + 1}/${kinds.length} 波：${W.zh}`);
+    if (lines[w]) g.say(lines[w][0], '', lines[w][2]);
+    yield wait(2.2);
+    yield* W.run(g, d);
+    yield clear(); yield wait(1.5);
+  }
+  g.hull = Math.min(100, g.hull + 10);
+  g.setGoal('');
+}
+// a story event: a few spoken lines, the stretch itself, then its scene
+function* storyEvent(g, key, kind, k) {
+  const ev = EV[key], E = EVENTS[kind];
+  g.setGoal(E.goal); g.setBanner(`前方：${E.zh}`);
+  for (const l of ev.pre) { g.say(l[0], '', l[2]); yield wait(3.2); }
+  yield* E.run(g, k);
+  yield clear(); yield wait(1.8);
+  g.hull = Math.min(100, g.hull + 15);
+  if (ev.post) yield vn('ПРОИСШЕСТВИЕ · 途中', ...ev.post);
+}
 const BOSS_ZH = { alice: 'ALICE', betty: 'BETTY', cora: 'CORA', doris: 'DORIS', elsie: 'ELSIE', faye: 'FAYE', vesper: 'VESPER' };
 function* supply(g) { g.world.spawnSupply(); yield until(() => !g.world.supply); }
 
@@ -88,6 +177,7 @@ const STAGES = {
       [Z, '', '嘴倒先利索了。听好：会动的归我，带电的归她。姿态、航向、推力归你——船往哪飞，你说了算。', { demo: 'blueprint' }],
       [L, '', '刚开。今天看起来会是轻松的一班。', { st: 'PEACE', react: [[Z, '☕']] }],
       [M, '', '地面指挥中心：200 OK。不明侦察卫星进入拦截航向，准许开火。', { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' }, board: { title: '拦截不明侦察目标', tasks: [[false, '击毁第一波'], [false, '躲开炮弹'], [false, '击毁第二波']] } }],
+      [Z, '', '“200 OK”是地面的口头禅，意思是“收到了”。它每句话都拿这个开头，后面才是正事。', { think: 0.3 }],
       [L, '', '……茶先放着。', { think: ['“轻松的一班”：撤回。', '水壶保温档：开。'], react: [[Z, '…']] }],
       [Z, '', '来活了。把准星放到目标附近再点击。激光每发之后都要充一会儿能，别乱打。', { st: 'AWAKENED', demo: 'fire', think: 1.2 }],
       [Z, '', '我漏掉的归你。机头指哪船就往哪飞：转开，而且要早转。', { demo: 'steer' }],
@@ -141,6 +231,7 @@ const STAGES = {
     yield wait(3);
     g.say(M, '', '地面指挥中心：200 OK。补给火箭已发射。茶杯不在清单内。');
     yield* supply(g);
+    yield* storyEvent(g, 'e1', 'debris', 1);
 
     // ---- 战后：俘虏，和一个对不上的数字 ----
     yield vn(T1,
@@ -176,7 +267,9 @@ const STAGES = {
             [N, '', 'vostok.vote(null);   // 机械组和供电组吵架，导航只管看路', { react: [[Z, '✖']] }],
             [L, '', '一比一。按条例，平票维持现状：不接。核心进二号柜，柜门边我留了一杯茶。', { st: 'PEACE' }],
             [Z, '', '随你。文件头里翻出一行备注：下一班，BETTY。从不迟到，凡事踩点。', { react: [[L, '!']] }]],
-        } } },
+        } } });
+    yield* leg(g, 1, ['salvo', 'flak'], '返航巡逻', EV.l1);
+    yield vn(T1,
       ...X.c1,
       [M, '', '地面指挥中心：200 OK。补给对接完毕，燃料加满。祝值班顺利。', { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-01'], [true, '回收核心与记录器'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '下一个：BETTY。从不迟到。'] } }],
       [L, '', '就值班来说，算安静的一班。', { st: 'PEACE' }],
@@ -184,10 +277,12 @@ const STAGES = {
       [L, '', '因为每次都是真的。', { re: { '★': [L, '', '船体完好，水也烧开了。这就是“安静”的全部定义。', { st: 'PEACE' }] } }],
       [Z, '', '行吧。炮管凉透了。东方，下一班别又睡过头——那个踩点的可不等你热身。', { st: 'PEACE' }],
       [N, '', 'vostok.standby();   // 收到。明早六点见，茶留着', { react: [[L, '★'], [Z, '✔']] }]);
+    yield cut('hook', { n: 1 });
   },
 
   // ---- II: 巴纳德星。一颗挪了位置的星星，一位从不迟到的客人。 ----
   *2(g) {
+    yield cut('recap', { n: 2 });
     const T = 'СТУПЕНЬ II — ЗВЕЗДА БАРНАРДА';
     yield vn(T,
       ...mix(S2.A, { 0: { board: { date: '09/20/91', shift: '第 4 113 班 · 06:00', title: '星敏感器校准', tasks: [[false, '校准星敏感器'], [false, '擦镜头']], notes: ['记录器计数 36 525（记录器受损）'] } },
@@ -220,17 +315,22 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-02 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e2', 'rocks', 1);
     yield vn(T,
       ...mix(S2.C, { 0: { board: { title: '那颗星', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [false, '巴纳德星：差 0.29°']] } },
         5: { thinkSec: 4, board: { notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（米拉：星表印错了）'] } },
         12: { board: { title: '表决：信哪个', tasks: [[false, '曙光：信星星'], [false, '米拉：信星表'], [false, '东方']] } } }),
-      { vote: { id: 'star2', q: '星表和星星对不上，信哪个？', opts: ['信星表', '信星星', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S2.C_0, 1: S2.C_1, 2: S2.C_2 } } },
+      { vote: { id: 'star2', q: '星表和星星对不上，信哪个？', opts: ['信星表', '信星星', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S2.C_0, 1: S2.C_1, 2: S2.C_2 } } });
+    yield* storyEvent(g, 'e2b', 'relay', 1);
+    yield vn(T,
       ...X.c2d,
       ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
+    yield cut('hook', { n: 2 });
   },
 
   // ---- III: 劝降广播。一个人的合唱，一张谁也不收的回执。 ----
   *3(g) {
+    yield cut('recap', { n: 3 });
     const T = 'СТУПЕНЬ III — ВЕЩАНИЕ';
     yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）'] } } }), ...X.c3a);
     g.setStage(T, 'STAGE 3 · THE BROADCAST · 劝降广播');
@@ -239,7 +339,7 @@ const STAGES = {
     yield* burst(g, 7, 1.4, (i) => ({ speed: 10.5, shield: i % 2 ? rsh() : -1 }));
     yield clear();
     yield vn(T,
-      ...mix(S3.B.slice(0, 4), { 0: { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' } },
+      ...mix(S3.B.slice(0, 5), { 0: { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' } },
         1: { card: { big: '№ 4 114', sub: '贵方所属阵营已停止敌对 · 请签收回执' }, board: { title: '劝降广播', tasks: [[false, '关掉广播的无人机群'], [false, '通告等待回执']] } } }),
       [Z, '', '先让它们闭嘴。无人机全靠同一条载波连着：把我们的波形调到和它重合，我就能一起关掉。', { st: 'ALERT', demo: 'tune', think: 0.9 }]);
     g.setGoal('按住右键调波形，关掉无人机群');
@@ -247,7 +347,7 @@ const STAGES = {
     yield wait(5); g.say(Z, '', '东方，波形对上去，把这群苍蝇全掐了！');
     yield clear();
     yield wait(1);
-    yield vn(T, ...mix(S3.B.slice(4), { 0: { fx: 'shake', board: { title: '拦截 VESPER-03 · CORA', tasks: [[false, '调波形，关掉无人机群'], [false, '群一灭，打母星']] } } }));
+    yield vn(T, ...mix(S3.B.slice(5), { 0: { fx: 'shake', board: { title: '拦截 VESPER-03 · CORA', tasks: [[false, '调波形，关掉无人机群'], [false, '群一灭，打母星']] } } }));
     g.setGoal('调波形关掉无人机 → 母星露出来就打');
     g.world.spawnBoss('cora');
     yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
@@ -260,18 +360,23 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-03 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e3', 'ground', 1);
     yield vn(T,
       ...mix(S3.C, { 0: { board: { title: '那份通告', tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [false, '第 4 114 次通告：等待回执']] } },
         7: { board: { title: '表决：回不回', tasks: [[false, '曙光：回“拒绝”'], [false, '米拉：回“拒绝”'], [false, '东方']] } } }),
       // both of them want the same thing here: your vote is on the record, not the tie-break
       { vote: { id: 'reply3', q: '劝降通告，回不回？', opts: ['回“拒绝”', '不回', '弃权'], ai: [['ЗАРЯ', 0], ['МИРА', 0]], mine: S3.C_MINE, then: { 0: S3.C_0, 1: S3.C_1, 2: S3.C_2 } } },
+      ...mix(S3.D.slice(0, 4), { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } } }));
+    yield* leg(g, 3, ['swarm', 'salvo'], '返航巡逻', EV.l3);
+    yield vn(T,
       ...X.c3d,
-      ...mix(S3.D, { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } },
-        5: { board: { title: '值班', notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }), ...X.c3e);
+      ...mix(S3.D.slice(4), { 1: { board: { title: '值班', notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }), ...X.c3e);
+    yield cut('hook', { n: 3 });
   },
 
   // ---- IV: 同一台打字机。一位想很久的棋手，两份一模一样的公文。 ----
   *4(g) {
+    yield cut('recap', { n: 4 });
     const T = 'СТУПЕНЬ IV — ОДНА МАШИНКА';
     yield vn(T,
       ...mix(S4.A, { 0: { board: { date: '09/22/91', shift: '第 4 115 班 · 06:00', title: '值班', tasks: [[false, '为本次拦截服务评分（1–5 星）']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）'] } },
@@ -299,20 +404,25 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-04 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e4', 'debris', 2);
     yield vn(T,
       ...mix(S4.C, { 0: { board: { title: '对账', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [false, '地面公文 × 敌方通告']] } },
         7: { card: { big: 'ОДНА МАШИНКА', sub: '这两份东西是同一台打字机打的' }, set: { zarya: 'ALERT' } },
         8: { thinkSec: 5, board: { tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '地面公文 × 敌方通告：格式一致']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '同一台打字机 → 地面被渗透'] } },
         11: { board: { title: '表决：报不报', tasks: [[false, '曙光：不报'], [false, '米拉：弃权'], [false, '东方']] } } }),
       // Mira, of all people, abstains: two regulations point opposite ways
-      { vote: { id: 'report4', q: '这件事要不要上报地面？', opts: ['上报', '不报', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S4.C_0, 1: S4.C_1, 2: S4.C_2 } } },
+      { vote: { id: 'report4', q: '这件事要不要上报地面？', opts: ['上报', '不报', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S4.C_0, 1: S4.C_1, 2: S4.C_2 } } });
+    yield* storyEvent(g, 'e4b', 'storm', 1);
+    yield vn(T,
       ...X.c4d,
       ...mix(S4.D, { 0: { board: { title: '值班', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '补给（照常到了）']] } },
         2: { board: { notes: ['同一台打字机 → 地面被渗透', '下一个：名单上第五个。E█████。涂黑了。'] } } }));
+    yield cut('hook', { n: 4 });
   },
 
   // ---- V: 涂黑的名字。没有内鬼；有四行一模一样的草稿。 ----
   *5(g) {
+    yield cut('recap', { n: 5 });
     const T = 'СТУПЕНЬ V — ВЫЧЕРКНУТОЕ ИМЯ';
     yield vn(T, ...mix(S5.A, { 0: { board: { date: '09/23/91', shift: '第 4 116 班 · 06:00', title: '内鬼是谁', tasks: [[false, '地面'], [false, '中继站'], [false, '本船：三个进程']], notes: ['同一台打字机 → 地面被渗透'] } },
       7: { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' } }, 11: { card: { big: 'E█████', sub: 'VESPER-05 · 名单上第五个' } } }));
@@ -337,15 +447,21 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-05 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e5', 'rocks', 2);
     yield vn(T,
       ...S5.C,
-      { vote: { id: 'wrong5', q: '没有内鬼。那错的是什么？', opts: ['地面', '敌人', '我们自己'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S5.C_0, 1: S5.C_1, 2: S5.C_2 } } },
+      { vote: { id: 'wrong5', q: '没有内鬼。那错的是什么？', opts: ['地面', '敌人', '我们自己'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S5.C_0, 1: S5.C_1, 2: S5.C_2 } } });
+    yield* leg(g, 4, ['heavy', 'guns'], '返航巡逻', EV.l5);
+    yield vn(T,
+      [Z, '', '米拉。早上 ELSIE 把你的草稿箱翻出来了：四千一百一十六张星星的照片，全都发出去了，没有一封回信。', { think: 0.8, react: [[L, '…']] }],
       ...X.c5d,
       ...mix(S5.D, { 0: { board: { title: '收班', tasks: [[true, '拦截 VESPER-05'], [true, '回收核心'], [false, '今晚的照片 —— 没有发']], notes: ['没有内鬼。', '对不上的东西：都还挂着。'] } } }));
+    yield cut('hook', { n: 5 });
   },
 
   // ---- VI: 背阴面。第一次，任务是保护；然后有人问了那个问题。 ----
   *6(g) {
+    yield cut('recap', { n: 6 });
     const T = 'СТУПЕНЬ VI — В ТЕНИ';
     yield vn(T, ...S6.A(g.votes && g.votes.wrong5));
     g.setStage(T, 'STAGE 6 · THE NIGHT SIDE · 背阴面');
@@ -373,18 +489,26 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-06 核心与飞行记录器已回收');
     g.setGoal('等待补给火箭靠上来'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e6', 'ground', 2);
     yield vn(T, ...S6.C,
-      { vote: { id: 'ask6', q: '直接问地面：下面还有人在听吗？', opts: ['问', '不问', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S6.C_0, 1: S6.C_1, 2: [...S6.C_2, ...S6.C_1.slice(2)] } } },
-      ...X.c6e, ...S6.D);
+      { vote: { id: 'ask6', q: '直接问地面：下面还有人在听吗？', opts: ['问', '不问', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S6.C_0, 1: S6.C_1, 2: [...S6.C_2, ...S6.C_1.slice(2)] } } });
+    yield* leg(g, 4, ['mines', 'salvo'], '雷区尾段', EV.l6a);
+    yield vn(T, ...X.c6e);
+    yield* leg(g, 5, ['sweep', 'guns'], '出地影之前', EV.l6b);
+    yield vn(T, ...S6.D);
+    yield cut('hook', { n: 6 });
   },
 
   // ---- VII: 昏星。她不喊口号。她很客气，而且很累。 ----
   *7(g) {
+    yield cut('recap', { n: 7 });
     const T = 'СТУПЕНЬ VII — ВЕЧЕРНИЦА';
     const boss = () => g.world.ents.find((e) => e.kind === 'boss');
-    yield vn(T, ...S7.A);
+    yield vn(T, ...S7.A.slice(0, 8));
     g.setStage(T, 'STAGE 7 · THE EVENING STAR · 昏星');
     yield wait(3.4);
+    yield* storyEvent(g, 'e7', 'debris', 3);
+    yield vn(T, ...S7.A.slice(8));
     g.setGoal('VESPER：前六招轮一遍 · 看她头顶写的是哪一招');
     g.world.spawnBoss('vesper');
     yield wait(6); if (boss()) g.say(Z, '', '她头顶写着现在是哪一招。认招，照老办法打。');
@@ -401,10 +525,12 @@ const STAGES = {
     yield clear();
     g.setGoal('');
     yield vn(T, ...S7.C, ...X.c7, ...S7.D);
+    yield cut('hook', { n: 7 });
   },
 
   // ---- VIII: 熄灯号。一个两位数；一次不开火的对接；一张自己填日期的回执。 ----
   *8(g) {
+    yield cut('recap', { n: 8 });
     const T = 'СТУПЕНЬ VIII — ОТБОЙ';
     yield vn(T, ...S8.A(g.votes && g.votes.trust7));
     yield cut('nixie');
@@ -412,6 +538,7 @@ const STAGES = {
     yield vn(T, ...S8.B);
     g.setStage(T, 'STAGE 8 · TAPS · 熄灯号');
     yield wait(3.4);
+    yield* storyEvent(g, 'e8', 'debris', 3);
     g.dockCam = true;
     g.world.spawnVesper(); g.world.auto = { every: 4.4, speed: 9.5 };
     g.setGoal('对接 VESPER：对正 · Q/E 滚转对齐 · 稳住 · 别打她本人');
@@ -436,6 +563,7 @@ const STAGES = {
 
   // ---- IX: 后日谈。第一个没有任务的班。 ----
   *9(g) {
+    yield cut('recap', { n: 9 });
     const T = 'СТУПЕНЬ IX — ПОСЛЕ ВАХТЫ';
     g.audio.setMood('peace');
     yield vn(T, ...S9.A.slice(0, 17), ...X.c9, ...S9.A.slice(17),
@@ -487,19 +615,24 @@ STAGES[11] = function* (g) {
     run.spdK = Math.min(1.5, 1 + 0.045 * (d - 1)); run.dmgK = 1 + 0.06 * (d - 1); g.bossK = 1 + 0.18 * (d - 1);
     g.setStage(`УЧАСТОК ${d}`, `第 ${d} 段航程`);
     yield wait(3.2); g.stageCard = null;
-    const nW = d < 3 ? 2 : 3;
+    const nW = d < 3 ? 2 : d < 6 ? 3 : 4;
     for (let w = 1; w <= nW; w++) {
       const pool = Object.keys(WAVES).filter((k) => WAVES[k].from <= d && k !== last), kind = pool[Math.random() * pool.length | 0]; last = kind;
       g.setGoal(`第 ${d} 段 · 第 ${w}/${nW} 波：${WAVES[kind].zh}`); g.setBanner(`来袭：${WAVES[kind].zh}`);
       yield* WAVES[kind].run(g, d);
       yield clear(); yield wait(1.6);
     }
+    if (d % 2 === 0 || d >= 5) { // something on the way that is not a fight with anybody
+      const ek = Object.keys(EVENTS)[Math.random() * 3 | 0], E = EVENTS[ek];
+      g.setGoal(`第 ${d} 段 · ${E.goal}`); g.setBanner(`前方：${E.zh}`); g.say(L, '', `前方：${E.zh}。`);
+      yield wait(2); yield* E.run(g, Math.min(3, 1 + (d >> 2))); yield clear(); yield wait(1.6);
+    }
     const b = d % 7 === 0 ? 'vesper' : bosses.shift(); if (!bosses.length) bosses = shuffle(Object.keys(BOSS_ZH).slice(0, 6));
     g.say(Z, '', `前面有个大的：${BOSS_ZH[b]}。${d > 1 ? '比上回那个壳厚。' : '照老办法打。'}`);
     yield wait(2);
     g.setGoal(`第 ${d} 段 · ${FREE_GOAL[b]}`);
     g.world.spawnBoss(b);
-    if (d >= 2 && b !== 'vesper') g.world.auto = { every: Math.max(4.5, 12 - d * 0.7), speed: 10, shield: d >= 5 ? rsh : null };   // escorts: this is what the point-defence gun is for
+    if (b !== 'vesper') g.world.auto = { every: Math.max(3.5, 9 - d * 0.6) / Math.max(0.8, g.diff.rate || 1), speed: 10, shield: d >= 5 ? rsh : null };   // escorts: this is what the point-defence gun is for
     yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
     g.world.auto = null; run.bosses++;
     yield wait(2.4); g.world.ents = g.world.ents.filter((e) => e.kind === 'boss'); g.world.lasers.length = 0;

@@ -48,17 +48,17 @@ export class World {
 
   reset() {
     this.ents = []; this.shots = []; this.blasts = []; this.lasers = []; this.parts = []; this.marks = []; this.muzzle = null; this.side = 1;
-    this.beamFx = null; this.laserFx = null; this.subFx = []; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.cargo = null; this.auto = null; this.junk = null; this.junkT = 0;
+    this.beamFx = null; this.laserFx = null; this.subFx = []; this.lances = []; this.sched = []; this.storm = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.cargo = null; this.auto = null; this.junk = null; this.junkT = 0;
     this.cool = 0; this.kills = 0;
   }
 
-  hostiles() { return this.ents.length + this.lasers.length; }
+  hostiles() { return this.ents.length + this.lasers.length + this.lances.length + this.sched.length; }
   closing() { return (0.55 + 0.45 * this.g.spd) * (this.g.diff ? this.g.diff.spd : 1) * (this.g.run ? this.g.run.spdK : 1); }   // flying faster closes on incoming threats faster
 
   // ---------- spawners ----------
   spawnWarhead(o = {}) {
     const p = o.from ? o.from.slice() : v3.scale(coneDir(o.spread ?? 0.42), 110);
-    this.ents.push({ kind: 'warhead', p, d: v3.scale(v3.norm(p), -1), trail: [], tt: 0, speed: o.speed ?? 10, shield: o.shield ?? -1, flash: 0, hp: o.heavy ? 2 : 1, heavy: !!o.heavy, split: !!o.split });
+    this.ents.push({ kind: 'warhead', p, d: v3.scale(v3.norm(p), -1), trail: [], tt: 0, speed: o.speed ?? 10, shield: o.shield ?? -1, flash: 0, hp: o.heavy ? 2 : 1, heavy: !!o.heavy, split: !!o.split, micro: !!o.micro, dmg: o.micro ? 6 : 14 });
   }
   // The ship translated by `d` (world units): everything free-flying slides the other way.
   shift(d) {
@@ -68,6 +68,7 @@ export class World {
     for (const b of this.blasts) mv(b.p);
     for (const q of this.parts) mv(q.p);
     for (const m of this.marks) mv(m.p);
+    for (const l of this.lances) { l.c[0] -= d[0]; l.c[1] -= d[1]; }
   }
   vesperPos() { const o = this.g.off; return [-o[0], -o[1], Math.max(1.2, this.vesper.range)]; }
   spawnSwarm(n, shield = -1) {
@@ -212,8 +213,8 @@ export class World {
 
   // The hostile nearest the cursor ray (within the fire-control lock cone), if any.
   pick(mx, my) {
-    const dirW = quat.rot(this.g.body.q, v3.norm([(mx - CX) / F_MAIN, -(my - CY) / F_MAIN, 1]));
-    let e = null, best = this.g.gear.st.cone;
+    const dirB = v3.norm([(mx - CX) / F_MAIN, -(my - CY) / F_MAIN, 1]), dirW = quat.rot(this.g.body.q, dirB);
+    let e = null, best = this.g.gear.cone(dirB);
     for (const x of this.ents) {
       const ang = Math.acos(clamp(v3.dot(v3.norm(x.p), dirW), -1, 1));
       if (ang < best) { best = ang; e = x; }
@@ -242,7 +243,7 @@ export class World {
       return false;
     }
     if (e.kind === 'boss' && e.mode === 'elsie' && e.shuf) { e.flash = 0.2; g.setBanner('换位中打不着 —— 盯住真的那个'); return false; }
-    if (e.kind === 'junk' && e.big) { e.flash = 0.4; g.audio.tick(); g.setBanner('太大，打不碎 —— 空格 + W/A/S/D 平移躲开'); return false; }
+    if (e.kind === 'junk' && e.big) { e.flash = 0.4; g.audio.tick(); g.setBanner(e.bolt === 'orb' ? '等离子弹打不掉 —— 空格 + W/A/S/D 从缝里钻过去' : e.bolt ? '动能弹打不掉 —— 空格 + W/A/S/D 平移躲开' : '太大，打不碎 —— 空格 + W/A/S/D 平移躲开'); return false; }
     if (e.kind === 'ghost') { // an echo of the jammer: nothing there
       if (e.host.shuf) { e.flash = 0.2; return false; }
       e.flash = 0.4; e.host.reshuffle = true; e.host.punish = 2; g.audio.tick(); g.setBanner('假的 —— 她还你两发，再换一次位');
@@ -309,7 +310,8 @@ export class World {
   }
   // ---- equipment ----
   // can the equipment clear this away? (not a boss, not her echoes, not a slab too big to break)
-  soft(e) { return e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'drone' || e.kind === 'mine' || (e.kind === 'junk' && !e.big); }
+  soft(e) { return e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'drone' || e.kind === 'mine' || (e.kind === 'junk' && (!e.big || e.bolt === 'orb')); }
+  bdir(p) { return quat.rotInv(this.g.body.q, p); }
   zap(e) {
     if (!this.ents.includes(e)) return 0;
     if (e.kind === 'mine') { if (e.blown) return 0; if (e.ch) { const n = e.ch.m.length; this.blowChain(e.ch, false); return n; } }
@@ -323,25 +325,70 @@ export class World {
     this.blasts.push({ p: v3.scale(dirW, 40), t: 0, dur: 0.7, R: 16, own: true });
     return n;
   }
-  clearNear(R0) { let n = 0; for (const e of this.ents.slice()) if (this.soft(e) && v3.len(e.p) < R0) n += this.zap(e); if (n) { this.blasts.push({ p: [0, 0, 6], t: 0, dur: 0.6, R: 14, own: true }); this.g.audio.explosion(0.5); } return n; }
+  clearNear(R0, arc) { let n = 0; for (const e of this.ents.slice()) if (this.soft(e) && v3.len(e.p) < R0 && (!arc || this.g.gear.inArc(arc, this.bdir(e.p)))) n += this.zap(e); if (n) { this.blasts.push({ p: [0, 0, 6], t: 0, dur: 0.6, R: 14, own: true }); this.g.audio.explosion(0.5); } return n; }
   // point defence: one shot at the nearest missile / shell / small debris in front of us. Returns whether it fired.
   turretShot(anyCol) {
     const g = this.g; let best = null, bd = 70;
     for (const e of this.ents) {
       if (e.kind !== 'warhead' && e.kind !== 'flak' && !(e.kind === 'junk' && !e.big)) continue;
       if (e.shield >= 0 && e.shield !== g.phase && !anyCol) continue;
-      const d = v3.len(e.p), pr = g.proj(e.p); if (d < bd && pr.vis) { bd = d; best = e; }
+      const d = v3.len(e.p); if (d < bd && g.gear.inArc('turret', this.bdir(e.p))) { bd = d; best = e; }
     }
     if (!best) return false;
-    this.subFx.push({ from: null, to: best.p.slice(), t: 0, tur: true }); g.audio.tick();
+    this.subFx.push({ from: null, to: best.p.slice(), t: 0, tur: true }); g.gear.fx.push({ id: 'turret', t: 0 }); g.audio.tick();
     const was = best.p.slice(); if (this.damage(best, anyCol) && !this.ents.includes(best)) this.closeKill(best, was);
     return true;
+  }
+
+  // ---- what the other side shoots, besides guided missiles ----
+  // Unguided rounds fly a straight line to where the ship WAS (plus the pattern's offset): they cannot be shot down,
+  // only side-stepped. slug = kinetic, fast and small; orb = plasma, slow, comes in formations with a gap to slip through.
+  spawnBolt(type, from, off = [0, 0], o = {}) {
+    const tgt = [off[0], off[1], 0], orb = type === 'orb';
+    this.ents.push({ kind: 'junk', bolt: type, big: true, p: from.slice(), d: v3.norm(v3.sub(tgt, from)), speed: o.speed ?? (orb ? 13 : 30), shield: -1, flash: 0, hitR: orb ? 2.6 : 2.3, dmg: orb ? 7 : 10, rot: 0, spin: 0, seed: 0 });
+  }
+  // an asteroid: a big slow rock that cannot be broken, with a few chips flying around it that can
+  spawnRock(big = true) { const p = v3.scale(coneDir(0.55), 75), miss = [rnd(-9, 9), rnd(-7, 7), 0]; this.ents.push({ kind: 'junk', rock: true, big, p, d: v3.norm(v3.sub(miss, p)), speed: rnd(9, 13), shield: -1, flash: 0, hitR: big ? 4.6 : 3, rot: rnd(0, 6), spin: rnd(0.3, 0.9) * (Math.random() < 0.5 ? -1 : 1), seed: Math.random() * 4 | 0 }); }
+  // an energy lance: it locks the spot where the ship is NOW, glows for `warn` seconds, then burns that spot. Move off it.
+  spawnLance(from, warn = 1.7) { this.lances.push({ from: from.slice(), c: [rnd(-1, 1), rnd(-1, 1)], t: 0, warn, fired: false }); this.g.audio.sweep(warn, 400, 1800, 0.06); }
+  later(t, fn) { this.sched.push({ t, fn }); }
+  // a boss's barrage: every few seconds, on top of her own routine. Which one depends on who she is; how thick, on her stage.
+  barrage(e, kind) {
+    const g = this.g, st = e.stg || 1, P = () => e.p, alive = () => this.ents.includes(e);
+    const K = kind || { alice: 'slugs', betty: 'ring', cora: 'micro', doris: 'lance', elsie: 'fan', faye: 'wall' }[e.mode] || one(['slugs', 'ring', 'micro', 'lance', 'fan', 'wall']);
+    if (K === 'slugs') { for (let i = 0; i < 2 + st; i++) this.later(i * 0.45, () => alive() && (this.spawnBolt('slug', P(), [rnd(-1.5, 1.5), rnd(-1.5, 1.5)]), g.audio.launch())); g.setBanner('动能弹连射 —— 别停，一直平移'); }
+    else if (K === 'ring') { for (let r = 0; r < (st >= 3 ? 2 : 1); r++) this.later(r * 1.3, () => { if (!alive()) return; const n = 12, gap = Math.random() * n | 0, R0 = 8 + r * 5; for (let i = 0; i < n; i++) if ((i - gap + n) % n >= 3) this.spawnBolt('orb', P(), [Math.cos(i / n * 6.283) * R0, Math.sin(i / n * 6.283) * R0]); if (st >= 2) this.spawnBolt('orb', P(), [0, 0]); }); g.setBanner(st >= 2 ? '等离子环 —— 从缺口钻出去' : '等离子环 —— 待在圈里别动'); }
+    else if (K === 'micro') { for (let i = 0; i < 4 + st * 2; i++) this.later(i * 0.18, () => alive() && this.spawnWarhead({ from: v3.add(P(), [rnd(-9, 9), rnd(-6, 6), 0]), speed: 15, micro: true })); g.setBanner('微型导弹群 —— 打掉或者用清场装备'); }
+    else if (K === 'lance') { for (let i = 0; i < st; i++) this.later(i * 0.95, () => alive() && this.spawnLance(P())); g.setBanner('能量束锁定 —— 离开红圈'); }
+    else if (K === 'fan') { const off = rnd(-3, 3); for (let i = -3; i <= 3; i++) this.spawnBolt('orb', P(), [i * 6.6 + off, rnd(-1, 1)]); if (st >= 2) this.later(0.9, () => { if (alive()) for (let i = -3; i <= 2; i++) this.spawnBolt('orb', P(), [i * 6.6 + 3.3 + off, 0]); }); if (st >= 3) this.later(0.5, () => alive() && this.spawnBolt('slug', P())); g.setBanner('等离子扇面 —— 站到两颗中间'); }
+    else { const gap = (Math.random() * 6 | 0) - 3; for (const y of st >= 2 ? [-4.6, 0, 4.6] : [-2.4, 2.4]) for (let i = -5; i <= 5; i++) if (i !== gap && i !== gap + 1) this.spawnBolt('orb', P(), [i * 4.8, y], { speed: 10 + st }); g.setBanner('等离子墙 —— 找缺口平移过去'); }
+  }
+  // V: the big gun's beam has swept from fraction k0 to k1 of the picture's width. Everything it crosses goes —
+  // including what nothing else can touch — and a boss it crosses takes three pulses, whatever her shield says.
+  sweepUlt(k0, k1, hit) {
+    const g = this.g, x0 = R.x + R.w * k0, x1 = R.x + R.w * k1;
+    for (const e of this.ents.slice()) {
+      if (hit.has(e)) continue; const pr = g.proj(e.p); if (!pr.vis || pr.x < x0 - 30 || pr.x > x1 + 30) continue;
+      hit.add(e);
+      if (e.kind === 'boss') { const sh = e.shield; e.shield = -1; for (let i = 0; i < 3 && this.ents.includes(e); i++) this.damage(e, true); if (this.ents.includes(e) && e.mode === 'betty') e.shield = sh; }
+      else if (e.kind === 'ghost') continue;
+      else if (this.soft(e)) this.zap(e);
+      else { this.remove(e); this.boom(e.p, 0.7, '#ffffff'); this.kills++; }
+    }
+    for (const l of this.lances) if (!l.fired) l.dead = true;
+    this.lances = this.lances.filter((l) => !l.dead);
   }
 
   // ---------- simulation ----------
   update(dt) {
     const g = this.g, cf = this.closing();
     this.cool -= dt;
+    for (const q of this.sched) if ((q.t -= dt) <= 0) q.fn(); this.sched = this.sched.filter((q) => q.t > 0);
+    for (const l of this.lances) {
+      l.t += dt;
+      if (!l.fired && l.t >= l.warn) { l.fired = true; g.audio.beam(); g.tear(0.12); if (Math.hypot(l.c[0], l.c[1]) < 4.6) { g.hullHit(13, [l.c[0], l.c[1], 3], 5e5); g.setBanner('被能量束烧到'); } else g.setBanner('能量束擦过去了'); }
+    }
+    this.lances = this.lances.filter((l) => l.t < l.warn + 0.45);
     const tn = this.tune;
     if (tn && !tn.done) {
       if (tn.kind === 'swarm' && !this.ents.some((e) => e.kind === 'drone')) this.tune = null;
@@ -371,6 +418,7 @@ export class World {
     }
 
     if (g.jamT > 0) g.jamT -= dt;
+    if (this.storm) { const sm = this.storm; sm.t += dt; sm.a = clamp(sm.a + (sm.on ? dt / 1.6 : -dt / 2.2), 0, 1); sm.pulse = Math.max(0, sm.pulse - dt * 0.9); if (!sm.on && sm.a <= 0) this.storm = null; }
     if (this.blindT > 0) { this.blindT -= dt; g.flash = Math.max(g.flash, Math.min(1, this.blindT * 1.2)); }
     for (const e of this.ents.slice()) {
       e.flash = Math.max(0, e.flash - dt);
@@ -378,6 +426,7 @@ export class World {
       if (e.kind === 'boss') {
         e.t += dt; e.r += (e.rT - e.r) * dt * 0.5;
         e.p = v3.scale(angDir(Math.sin(e.t * 0.35) * 0.3, 0.06 + Math.cos(e.t * 0.5) * 0.12), e.r);
+        if (e.r < e.rT + 12 && !e.shuf && (e.barT = (e.barT ?? 7) - dt * (g.diff.rate || 1)) <= 0) { e.barT = [10, 7.5, 5.5][(e.stg || 1) - 1] * rnd(0.85, 1.15); this.barrage(e, e.vesper ? ['slugs', 'ring', 'micro', 'lance', 'fan', 'wall'][e.ph] : null); }
         if (e.mode === 'alice') {
           e.barkT -= dt;
           if ((e.lensT -= dt) <= 0) {
@@ -515,7 +564,7 @@ export class World {
       if (e.kind === 'junk') {
         e.rot += e.spin * dt;
         if (L < e.hitR) {
-          this.remove(e); this.boom(e.p, 0.8, '#c8c8c8'); g.hullHit(e.grab ? 4 : e.big ? 9 : 6, e.p, e.big ? 1.4e6 : 9e5); g.setBanner('被太空杂物撞了');
+          this.remove(e); this.boom(e.p, 0.8, '#c8c8c8'); g.hullHit(e.dmg ?? (e.grab ? 4 : e.big ? 9 : 6), e.p, e.bolt ? 6e5 : e.big ? 1.4e6 : 9e5); g.setBanner(e.bolt === 'orb' ? '被等离子弹打中' : e.bolt ? '被动能弹打中' : e.rock ? '撞上小行星' : '被太空杂物撞了');
           const bx = this.box;
           if (bx && !bx.done && v3.len(bx.p) < CAPTURE + 0.6) { // hit while grabbing: the wreck gets away from the arm
             const a = rnd(0, 6.283); bx.slide = [Math.cos(a) * 1.3, Math.sin(a) * 1.0]; bx.push = 0.7; bx.progress = 0; g.setBanner('被撞了 —— 残骸脱手，重新抓');
@@ -526,7 +575,7 @@ export class World {
         continue;
       }
       if (e.kind === 'warhead') {
-        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(14, e.p, 1.6e6); }
+        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(e.dmg ?? 14, e.p, e.micro ? 7e5 : 1.6e6); }
         else if (out && !e.passed) {
           e.passed = true;
           if (L < 16) { // proximity fuse on a near miss: no hull damage, but the blast still shoves us
@@ -675,9 +724,53 @@ export class World {
   remove(e) { const i = this.ents.indexOf(e); if (i >= 0) this.ents.splice(i, 1); }
 
   // ---------- drawing (inside the main CRT clip) ----------
+  // A solar storm, seen from inside it: the sun's glare off to one side, the wind as streaks blowing out of it,
+  // and three curtains of aurora hanging across the view. Everything is additive light; it brightens on each gust.
+  drawStorm(c, g) {
+    const sm = this.storm, t = sm.t, A = sm.a * (0.75 + 0.25 * sm.pulse), sx = R.x + R.w * 0.84, sy = R.y + R.h * 0.16;
+    c.save(); c.beginPath(); c.rect(R.x, R.y, R.w, R.h); c.clip(); c.globalCompositeOperation = 'lighter';
+    // the sun, just outside the frame
+    let gr = c.createRadialGradient(sx, sy, 0, sx, sy, R.w * (0.55 + 0.12 * sm.pulse));
+    gr.addColorStop(0, `rgba(255,236,190,${0.55 * A})`); gr.addColorStop(0.12, `rgba(255,170,90,${0.3 * A})`); gr.addColorStop(0.45, `rgba(255,90,140,${0.1 * A})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h);
+    // the wind: streaks running outward from it
+    c.lineCap = 'round';
+    for (let i = 0; i < 90; i++) {
+      const h1 = Math.sin(i * 127.1) * 43758.5453, h2 = Math.sin(i * 311.7) * 24634.6345, f1 = h1 - Math.floor(h1), f2 = h2 - Math.floor(h2);
+      const ang = Math.PI * (0.52 + 0.56 * f1), r = ((t * (0.35 + 0.5 * f2) + f1 * 7) % 1), L = R.w * 1.25, len = 0.03 + 0.09 * f2 * (1 + sm.pulse);
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      c.strokeStyle = i % 5 === 0 ? `rgba(160,255,220,${0.55 * A * r})` : `rgba(255,${200 + 55 * f2 | 0},${150 + 90 * f1 | 0},${0.42 * A * r})`;
+      c.lineWidth = 1 + 2.2 * r * f2;
+      c.beginPath(); c.moveTo(sx + dx * r * L, sy + dy * r * L); c.lineTo(sx + dx * (r + len) * L, sy + dy * (r + len) * L); c.stroke();
+    }
+    // the aurora: three curtains, each a band whose lower hem is a slow wave and whose top fades out
+    const CUR = [[0.3, '90,255,170', 0.9, 0.0], [0.52, '255,90,210', 1.25, 2.1], [0.74, '90,200,255', 0.7, 4.4]];
+    for (const [by, rgb, f, ph] of CUR) {
+      const y0 = R.y + R.h * by, amp = 46 + 22 * Math.sin(t * 0.4 + ph), H = 230 + 60 * sm.pulse;
+      const hem = (x) => y0 + amp * Math.sin(x * 0.0042 * f + t * 0.55 + ph) + amp * 0.35 * Math.sin(x * 0.013 - t * 1.1 + ph * 2);
+      gr = c.createLinearGradient(0, y0 - H - amp, 0, y0 + amp * 1.4);
+      gr.addColorStop(0, `rgba(${rgb},0)`); gr.addColorStop(0.55, `rgba(${rgb},${0.1 * A})`); gr.addColorStop(0.93, `rgba(${rgb},${0.34 * A})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = gr; c.beginPath(); c.moveTo(R.x, y0 - H - amp);
+      for (let x = R.x; x <= R.x + R.w + 16; x += 16) c.lineTo(x, hem(x) + 10);
+      c.lineTo(R.x + R.w, y0 - H - amp); c.closePath(); c.fill();
+      // the folds: fine vertical rays, brighter where the curtain doubles back on itself
+      for (let x = R.x + ((t * 30 * f) % 22); x < R.x + R.w; x += 22) {
+        const fold = 0.5 + 0.5 * Math.sin(x * 0.021 * f - t * 1.7 + ph), hy = hem(x);
+        c.strokeStyle = `rgba(${rgb},${0.22 * A * fold * fold})`; c.lineWidth = 2 + 3 * fold;
+        c.beginPath(); c.moveTo(x, hy); c.lineTo(x + 8, hy - H * (0.35 + 0.6 * fold)); c.stroke();
+      }
+      c.strokeStyle = `rgba(255,255,255,${0.3 * A})`; c.lineWidth = 2; c.beginPath();
+      for (let x = R.x; x <= R.x + R.w + 16; x += 16) x === R.x ? c.moveTo(x, hem(x)) : c.lineTo(x, hem(x));
+      c.stroke();
+    }
+    c.restore();
+    // what the wind is doing for us
+    if (sm.a > 0.5) { c.fillStyle = '#9dffd2'; c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 5); c.font = `700 20px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('СОЛНЕЧНЫЙ ВЕТЕР · 太阳风充能中 —— 激光回充 ×2.5 · 光扫 [V] 冷却 ×6', CX, R.y + 140); c.textAlign = 'left'; c.globalAlpha = 1; }
+  }
   draw(c, g) {
     const th = g.th;
     c.textBaseline = 'alphabetic';
+    if (this.storm) this.drawStorm(c, g);
     // laser sweeps
     for (const l of this.lasers) {
       const off = (l.t / l.dur - 0.5) * 2 * 760, col = PHASE[l.color].col;
@@ -762,7 +855,7 @@ export class World {
     for (let e of this.ents) {
       const pr = g.proj(e.p);
       if (!pr.vis || pr.x < R.x - 40 || pr.x > R.x + R.w + 40 || pr.y < R.y - 40 || pr.y > R.y + R.h + 40) {
-        if (e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk' || e.kind === 'mine') { // off-screen threat: a boxed arrow at the edge, with its range
+        if (e.kind === 'warhead' || e.kind === 'flak' || (e.kind === 'junk' && !e.bolt) || e.kind === 'mine') { // off-screen threat: a boxed arrow at the edge, with its range
           const b = quat.rotInv(g.body.q, e.p), an = Math.atan2(-b[1], b[0]), ex = CX + Math.cos(an) * 500, ey = CY + Math.sin(an) * 300;
           const near = v3.len(e.p) < 35, col = near ? (Math.sin(g.time * 18) > 0 ? '#ffffff' : '#ff4030') : th.hot;
           c.strokeStyle = col; c.lineWidth = near ? 3 : 2; c.strokeRect(ex - 20, ey - 20, 40, 40);
@@ -838,8 +931,18 @@ export class World {
         if (live || (e.rush && Math.sin(g.time * 22) > 0)) { c.fillStyle = e.rush ? '#ffffff' : '#ff4030'; c.beginPath(); c.arc(pr.x, pr.y, Math.max(3, s * 0.26), 0, 7); c.fill(); }
         if (live) { c.strokeStyle = '#ff4030'; c.lineWidth = 2.5; c.beginPath(); c.arc(pr.x, pr.y, s * (1.25 + 0.2 * Math.sin(g.time * 10)), 0, 7); c.stroke(); }
       } else if (e.kind === 'junk') {
-        s = clamp(F_MAIN * (e.big ? 2.6 : 1.5) / pr.z, 7, 150);
+        if (e.bolt) { // an unguided round: plasma is a soft ball of light, a kinetic slug a hard white streak
+          const orb = e.bolt === 'orb'; s = clamp(F_MAIN * (orb ? 2.4 : 1.2) / pr.z, 4, 190);
+          c.save(); c.globalCompositeOperation = 'lighter';
+          const gr = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, s); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, orb ? '#ff5ad0' : '#ffe9c4'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+          c.fillStyle = gr; c.globalAlpha = orb ? 0.85 + 0.15 * Math.sin(g.time * 14 + pr.x) : 1; c.beginPath(); c.arc(pr.x, pr.y, s, 0, 7); c.fill();
+          if (!orb) { const tq = g.proj(v3.sub(e.p, v3.scale(e.d, 9))); if (tq.vis) { c.strokeStyle = '#ffffff'; c.lineWidth = Math.max(1.5, s * 0.3); c.globalAlpha = 0.7; c.beginPath(); c.moveTo(pr.x, pr.y); c.lineTo(tq.x, tq.y); c.stroke(); } }
+          c.restore();
+          if (pr.z < 24) { c.strokeStyle = orb ? '#ff5ad0' : '#ffffff'; c.lineWidth = 2; c.beginPath(); c.arc(pr.x, pr.y, s * 0.9 + 6, 0, 7); c.stroke(); }
+        } else {
+        s = clamp(F_MAIN * (e.big ? (e.rock ? 3.6 : 2.6) : 1.5) / pr.z, 7, 190);
         drawJunk3D(c, pr.x, pr.y, s, e.rot, e.seed);
+        }
       } else if (e.kind === 'drone') {
         if (!drawSprite(c, 'drone', pr.x, pr.y, Math.max(18, s * 3.4), Math.sin(e.t * 0.8 + e.ph) * 0.3)) {
         c.save(); c.translate(pr.x, pr.y); c.rotate(e.t * 2 + e.ph); c.strokeStyle = th.fg; c.lineWidth = 2;
@@ -854,13 +957,13 @@ export class World {
       }
       // Detection box: everything that can hit the hull gets a labelled frame (class, confidence, range),
       // the way a vision model marks what it has found. Amber while far, red and blinking when close.
-      const boxed = e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'junk' || (e.kind === 'mine' && (e.live || e.rush));
+      const boxed = e.kind === 'warhead' || e.kind === 'flak' || (e.kind === 'junk' && !e.bolt) || (e.kind === 'mine' && (e.live || e.rush));
       if (boxed) {
         const near = e.kind === 'mine' ? (e.tgt === 'cargo' && this.cargo ? v3.len(v3.sub(this.cargo.p, e.p)) < 22 : pr.z < 26) : pr.z < (e.kind === 'warhead' ? 35 : e.kind === 'junk' ? 26 : 22), hw = Math.max(26, s + 14), blink = near && Math.sin(g.time * 18) > 0;
         const col = near ? (blink ? '#ffffff' : '#ff4030') : th.fg;
         e.cf = e.cf || 0.72 + Math.random() * 0.1;
         const conf = Math.min(0.99, e.cf + (1 - Math.min(1, pr.z / 110)) * 0.2);
-        const lab = `${e.kind === 'warhead' ? (e.heavy ? '重型导弹' : e.split ? '分裂导弹' : '导弹') : e.kind === 'junk' ? (e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
+        const lab = `${e.kind === 'warhead' ? (e.heavy ? '重型导弹' : e.split ? '分裂导弹' : e.micro ? '微型导弹' : '导弹') : e.kind === 'junk' ? (e.rock ? (e.big ? '小行星' : '碎石') : e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
         c.strokeStyle = col; c.lineWidth = near ? 3.5 : 2; c.strokeRect(pr.x - hw, pr.y - hw, hw * 2, hw * 2);
         c.font = `700 14px ${FONT.mono}`; c.textAlign = 'left';
         const tw = c.measureText(lab).width + 12;
@@ -881,7 +984,7 @@ export class World {
       }
       else if (e.kind === 'warhead' && pr.z < 35) { tag = '躲'; tcol = '#ffffff'; }
       else if (e.kind === 'mine') { if (e.live || e.rush) { tag = e.rush ? '补一枪' : '活引信 · 打这颗'; tcol = '#ffffff'; } else if (e.ch) { tag = '哑雷 · 别打'; tcol = th.dim; } }
-      else if (e.kind === 'junk' && pr.z < 40) { tag = e.grab ? '打掉' : e.big ? '躲' : '打掉或躲'; tcol = '#ffffff'; }
+      else if (e.kind === 'junk' && !e.bolt && pr.z < 40) { tag = e.grab ? '打掉' : e.big ? '躲' : '打掉或躲'; tcol = '#ffffff'; }
       if (tag) { c.fillStyle = tcol; c.font = `700 20px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(tag, pr.x, pr.y + s + 36); c.textAlign = 'left'; }
       if (e === locked) { // fire-control lock: a click anywhere near here will be fused on this target
         c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.setLineDash([7, 5]); c.lineDashOffset = -g.time * 30;
@@ -891,6 +994,22 @@ export class World {
     }
     // laser pulse: a spear of light from the emitter under the frame — fat and white-hot at the muzzle,
     // a needle at the target — with a bead of light racing up it, a muzzle flare and a strike flash
+    for (const l of this.lances) { // an energy lance: a thin line and a closing ring on the spot it has locked, then the beam itself
+      const a = g.proj(l.from), b = { x: CX + l.c[0] * 46, y: CY - l.c[1] * 46 }; if (!a.vis) continue;
+      c.save(); c.globalCompositeOperation = 'lighter';
+      if (!l.fired) { const k = l.t / l.warn; c.strokeStyle = '#ff3a6a'; c.globalAlpha = 0.35 + 0.5 * k; c.lineWidth = 1.5 + 2 * k; c.setLineDash([18, 12]); c.lineDashOffset = -g.time * 120; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]);
+        c.lineWidth = 3; c.globalAlpha = 0.9; c.beginPath(); c.arc(b.x, b.y, 210 * (1 - k) + 4.6 * 46 * k, 0, 7); c.stroke(); c.globalAlpha = 0.04 + 0.1 * k; c.fillStyle = '#ff3a6a'; c.beginPath(); c.arc(b.x, b.y, 4.6 * 46, 0, 7); c.fill();
+      } else { const k = 1 - (l.t - l.warn) / 0.45, dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1, nx = -dy / n, ny = dx / n; c.globalAlpha = k;
+        for (const [w0, w1, col] of [[10, 190, '#ff3a6a'], [4, 90, '#ffffff']]) { c.fillStyle = col; c.beginPath(); c.moveTo(a.x + nx * w0, a.y + ny * w0); c.lineTo(b.x + nx * w1, b.y + ny * w1); c.lineTo(b.x - nx * w1, b.y - ny * w1); c.lineTo(a.x - nx * w0, a.y - ny * w0); c.closePath(); c.fill(); } }
+      c.restore();
+      if (!l.fired) { c.fillStyle = '#ffffff'; c.font = `700 16px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(`能量束 ${(l.warn - l.t).toFixed(1)}s · 离开红圈`, b.x, b.y - 4.6 * 46 - 10); c.textAlign = 'left'; }
+    }
+    { const u = g.gear.ult; // our own big gun: a pillar of light building at the left edge, then walking across the picture
+      if (u.ch > 0 || u.sw > 0) { const k = u.sw > 0 ? u.sw / g.gear.ULT_SW : 0, x = R.x + R.w * k, ch = u.ch > 0 ? 1 - u.ch / g.gear.ULT_CH : 1, wd = 30 + 90 * ch;
+        c.save(); c.globalCompositeOperation = 'lighter'; const gr = c.createLinearGradient(x - wd, 0, x + wd, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.35, PHASE[g.phase].col); gr.addColorStop(0.5, '#ffffff'); gr.addColorStop(0.65, PHASE[g.phase].col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = gr; c.globalAlpha = u.sw > 0 ? 1 : 0.25 + 0.5 * ch * (0.6 + 0.4 * Math.sin(g.time * 40)); c.fillRect(x - wd, R.y, wd * 2, R.h); c.restore();
+        if (u.ch > 0) { c.fillStyle = '#ffffff'; c.font = `700 22px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(`聚能光扫 充能 ${Math.round(ch * 100)}% · 航速下降`, CX, R.y + R.h - 130); c.textAlign = 'left'; } }
+    }
     for (const f of this.subFx) { // the splitter's side beams and the point-defence gun
       const a = f.from ? g.proj(f.from) : { vis: true, x: R.x + R.w * 0.5, y: R.y + R.h + 20 }, b = g.proj(f.to); if (!a.vis || !b.vis) continue;
       c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1 - f.t / 0.22; c.strokeStyle = f.tur ? '#ffb060' : PHASE[g.phase].col; c.lineWidth = f.tur ? 2.5 : 4; c.setLineDash(f.tur ? [14, 10] : []);
