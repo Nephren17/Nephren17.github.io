@@ -23,16 +23,18 @@ const Z = 'ЗАРЯ', L = 'МИРА', M = 'ЦУП', V = 'VESPER', SYS = 'SYS', N
 
 const wait = (s) => { let t = 0; return (g, dt) => (t += dt) >= s; };
 const until = (f) => (g) => f(g);
-const cut = (name, params) => { let st = false; return (g) => { if (!st) { st = true; g.director.play(name, params); } return !g.director.active; }; };
+// (conditions that put a scene on screen are marked: skipping ahead stops at them)
+const cut = (name, params) => { let st = false; const f = (g) => { if (!st) { st = true; g.director.play(name, params); } return !g.director.active; }; f.scene = true; return f; };
 // A story scene. Once the stage's fighting has begun (its title card has been shown), the cockpit
 // is first handed over to the bus with a short transition instead of cutting straight to it.
 const vn = (title, ...lines) => {
   let st = 0;
-  return (g) => {
+  const f = (g) => {
     if (st === 0) { if (g.stageCard) { st = 1; g.director.play('handoff', {}); } else { st = 2; g.director.play('bus', { title, lines }); } return false; }
     if (st === 1) { if (g.director.active) return false; st = 2; g.director.play('bus', { title, lines }); return false; }
     return !g.director.active;
   };
+  f.scene = true; return f;
 };
 const clear = () => until((g) => g.world.hostiles() === 0);
 const rsh = () => Math.random() * 3 | 0;
@@ -68,6 +70,8 @@ const WAVES = {
   heavy: { zh: '重型和分裂导弹', from: 2, *run(g, d) { for (let i = 0; i < 3 + (d >> 1); i++) { g.world.spawnWarhead(i % 2 ? { speed: 9, split: true } : { speed: 9, heavy: true, shield: d >= 4 && Math.random() < 0.4 ? rsh() : -1 }); yield wait(Math.max(1.2, 2.4 - 0.1 * d)); } } },
   mines: { zh: '雷串', from: 3, *run(g, d) { for (let i = 0; i < 1 + (d >> 2) + (d > 2 ? 1 : 0); i++) { g.world.spawnChain(3 + Math.min(3, d >> 1), { speed: 6.5 + Math.min(2.5, d * 0.25) }); yield wait(3.5); g.world.spawnWarhead({ speed: 11 }); yield wait(2); } } },
   guns: { zh: '动能弹和微型导弹', from: 2, *run(g, d) { for (let s = 0; s < 2 + (d >> 1); s++) { const a = [(Math.random() * 2 - 1) * 20, (Math.random() * 2 - 1) * 12, 66]; for (let i = 0; i < 4 + d; i++) { g.world.spawnBolt('slug', a, [Math.random() * 3 - 1.5, Math.random() * 3 - 1.5]); g.audio.launch(); yield wait(0.45); } for (let i = 0; i < 3 + d; i++) { g.world.spawnWarhead({ from: [a[0] + Math.random() * 8 - 4, a[1], a[2]], speed: 14, micro: true }); yield wait(0.25); } yield wait(2.6); } } },
+  // dirty warheads: slow, and whatever is left of one is hot. Shot down far out it is harmless; close in it leaves a cloud
+  dirty: { zh: '脏弹', from: 3, *run(g, d) { for (let i = 0; i < 3 + (d >> 1); i++) { g.world.spawnWarhead({ speed: 8.5, rad: true }); yield wait(1.1); g.world.spawnWarhead({ speed: 11, shield: d >= 4 ? rsh() : -1 }); yield wait(Math.max(1.6, 2.8 - 0.1 * d)); } } },
   sweep: { zh: '彩色光扫', from: 3, *run(g, d) { for (let i = 0; i < 2 + (d >> 2); i++) { g.world.spawnLaser(rsh()); yield wait(1.6); g.world.spawnWarhead({ speed: 11, shield: rsh() }); yield wait(Math.max(2.2, 3.6 - 0.12 * d)); } } },
 };
 // ---- events: stretches of flying with no boss in them. k = how hard (1..3) ----
@@ -126,6 +130,21 @@ const EVENTS = {
     yield clear();
     if (w.storm) w.storm.on = false;
   } },
+  // the radiation belt: nobody is shooting. The hull burns for as long as we are in it, so the throttle is the weapon —
+  // faster means out sooner and less propellant left; and hot spots light up around the ship that have to be side-stepped
+  belt: { zh: '辐射带', goal: '辐射带：船体一直在掉 —— 按住 Shift 推油门冲出去 · 绿斑亮起来就空格 + W/A/S/D 躲开', *run(g, k) {
+    const w = g.world, b = w.belt = { prog: 0, len: 30 + 7 * k, rate: 1.0 + 0.3 * k, t: 0, a: 0, on: true };
+    g.setBanner('进辐射带了 —— 船体持续受照：越快出去越好');
+    yield wait(2.4);
+    for (let i = 0; b.on && b.prog < 1; i++) {
+      w.spawnRad(i % 2 ? [rr(-10, 10), rr(-7, 7)] : [rr(-2.5, 2.5), rr(-2, 2)], rr(5.5, 7.5), 6, 1.5);
+      if (k >= 2 && i % 3 === 2) w.spawnRock(false);
+      if (i === 2 && g.spd < 1.2) g.say(Z, '', '油门！按住 Shift。在这儿磨蹭一秒，船皮就薄一层。');
+      yield wait(Math.max(1.6, 3.3 - 0.5 * k) / Math.max(0.8, rk(g)));
+    }
+    b.on = false; w.rads.length = 0;
+    g.setBanner('出辐射带了');
+  } },
   // a re-measurement: hold the waveform on one carrier after another while stray rounds keep coming
   relay: { zh: '对时', goal: '按住右键调波形', *run(g, k) {
     g.world.auto = { every: Math.max(2.4, 4 - 0.5 * k), speed: 10 };
@@ -164,6 +183,7 @@ const STAGES = {
   // ---- I: 值班。一个普通的早班，一位爱拍照的客人，一个对不上的数字。 ----
   *1(g) {
     const T1 = 'СТУПЕНЬ I — ДЕЖУРСТВО';
+    yield cut('tale', { k: 0 });
     yield vn(T1,
       [SYS, '', '站内时间 06:00。三个进程被唤醒。', { board: { date: '09/19/91', shift: '第 4 112 班 · 06:00', title: '值班', tasks: [[false, '全员上线'], [false, '例行巡查']], notes: [] } }],
       [L, '', '早安。三号插座已通电，水壶开始加热。', { think: ['电池 100%，电容 100%。', '烧水壶：已通电。', '条例第一条：早班从一杯热茶开始。'], react: [[Z, '…']] }],
@@ -277,6 +297,7 @@ const STAGES = {
       [L, '', '因为每次都是真的。', { re: { '★': [L, '', '船体完好，水也烧开了。这就是“安静”的全部定义。', { st: 'PEACE' }] } }],
       [Z, '', '行吧。炮管凉透了。东方，下一班别又睡过头——那个踩点的可不等你热身。', { st: 'PEACE' }],
       [N, '', 'vostok.standby();   // 收到。明早六点见，茶留着', { react: [[L, '★'], [Z, '✔']] }]);
+    yield cut('tale', { k: 1 });
     yield cut('hook', { n: 1 });
   },
 
@@ -293,6 +314,7 @@ const STAGES = {
       [Z, '', '下一批带护盾。三支电子枪是她的；切相位是你的，按 1、2、3；开火是我的。同色才打得穿。', { demo: 'phase', think: 0.8 }]);
     g.setStage(T, 'STAGE 2 · BARNARD\'S STAR · 巴纳德星');
     yield wait(3.4);
+    yield* storyEvent(g, 'e2r', 'belt', 0);
     g.setGoal('切到同色相位，击毁带护盾的目标');
     yield* burst(g, 6, 1.7, (i) => ({ speed: 9.5, shield: i % 3 }));
     yield clear();
@@ -325,6 +347,7 @@ const STAGES = {
     yield vn(T,
       ...X.c2d,
       ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
+    yield cut('tale', { k: 2 });
     yield cut('hook', { n: 2 });
   },
 
@@ -335,6 +358,7 @@ const STAGES = {
     yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）'] } } }), ...X.c3a);
     g.setStage(T, 'STAGE 3 · THE BROADCAST · 劝降广播');
     yield wait(3.4);
+    yield* storyEvent(g, 'e3s', 'storm', 0);
     g.setGoal('击毁来袭目标');
     yield* burst(g, 7, 1.4, (i) => ({ speed: 10.5, shield: i % 2 ? rsh() : -1 }));
     yield clear();
@@ -371,6 +395,7 @@ const STAGES = {
     yield vn(T,
       ...X.c3d,
       ...mix(S3.D.slice(4), { 1: { board: { title: '值班', notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }), ...X.c3e);
+    yield cut('tale', { k: 3 });
     yield cut('hook', { n: 3 });
   },
 
@@ -417,6 +442,7 @@ const STAGES = {
       ...X.c4d,
       ...mix(S4.D, { 0: { board: { title: '值班', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '补给（照常到了）']] } },
         2: { board: { notes: ['同一台打字机 → 地面被渗透', '下一个：名单上第五个。E█████。涂黑了。'] } } }));
+    yield cut('tale', { k: 4 });
     yield cut('hook', { n: 4 });
   },
 
@@ -451,11 +477,13 @@ const STAGES = {
     yield vn(T,
       ...S5.C,
       { vote: { id: 'wrong5', q: '没有内鬼。那错的是什么？', opts: ['地面', '敌人', '我们自己'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S5.C_0, 1: S5.C_1, 2: S5.C_2 } } });
-    yield* leg(g, 4, ['heavy', 'guns'], '返航巡逻', EV.l5);
+    yield* leg(g, 4, ['dirty', 'heavy'], '返航巡逻', EV.l5);
+    yield* storyEvent(g, 'e5r', 'belt', 1);
     yield vn(T,
       [Z, '', '米拉。早上 ELSIE 把你的草稿箱翻出来了：四千一百一十六张星星的照片，全都发出去了，没有一封回信。', { think: 0.8, react: [[L, '…']] }],
       ...X.c5d,
       ...mix(S5.D, { 0: { board: { title: '收班', tasks: [[true, '拦截 VESPER-05'], [true, '回收核心'], [false, '今晚的照片 —— 没有发']], notes: ['没有内鬼。', '对不上的东西：都还挂着。'] } } }));
+    yield cut('tale', { k: 5 });
     yield cut('hook', { n: 5 });
   },
 
@@ -495,7 +523,9 @@ const STAGES = {
     yield* leg(g, 4, ['mines', 'salvo'], '雷区尾段', EV.l6a);
     yield vn(T, ...X.c6e);
     yield* leg(g, 5, ['sweep', 'guns'], '出地影之前', EV.l6b);
+    yield* storyEvent(g, 'e6s', 'storm', 2);
     yield vn(T, ...S6.D);
+    yield cut('tale', { k: 6 });
     yield cut('hook', { n: 6 });
   },
 
@@ -525,6 +555,7 @@ const STAGES = {
     yield clear();
     g.setGoal('');
     yield vn(T, ...S7.C, ...X.c7, ...S7.D);
+    yield cut('tale', { k: 7 });
     yield cut('hook', { n: 7 });
   },
 
@@ -559,6 +590,7 @@ const STAGES = {
     yield cut('taps');
     g.audio.setMood('peace');
     yield vn(T, ...S8.D2);
+    yield cut('tale', { k: 8 });
   },
 
   // ---- IX: 后日谈。第一个没有任务的班。 ----
@@ -568,6 +600,7 @@ const STAGES = {
     g.audio.setMood('peace');
     yield vn(T, ...S9.A.slice(0, 17), ...X.c9, ...S9.A.slice(17),
       { vote: { id: 'watch9', q: '没有人给我们排班了。还值不值班？', opts: ['继续值班', '不值了', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S9.A_0, 1: S9.A_1, 2: S9.A_2 } } });
+    yield cut('tale', { k: 9 });
     g.finish(g.votes.watch9);
     yield until(() => false);
   },
@@ -586,6 +619,14 @@ const STAGES = {
         g.setGoal('对接演习：对正 · Q/E 滚转对齐 · 稳住 · 别打她本人');
         const v = g.world.vesper; yield until(() => v.docked);
         g.world.auto = null; g.world.ents.length = 0; g.say(V, '', '对接环锁上了。演习合格。');
+      } else if (pick === 'storm') {
+        g.setGoal(EVENTS.storm.goal);
+        yield* EVENTS.storm.run(g, 2); yield clear();
+        g.say(L, '', '风停了。太阳翼多收了四成电，已记账。');
+      } else if (pick === 'belt') {
+        g.setGoal(EVENTS.belt.goal);
+        yield* EVENTS.belt.run(g, 2);
+        g.say(Z, '', '出来了。船皮还在，油也还剩点。');
       } else if (pick === 'salvage') {
         g.setGoal('回收演习：机头对准残骸，靠到 20 米');
         yield* salvage(g, null);
@@ -622,8 +663,8 @@ STAGES[11] = function* (g) {
       yield* WAVES[kind].run(g, d);
       yield clear(); yield wait(1.6);
     }
-    if (d % 2 === 0 || d >= 5) { // something on the way that is not a fight with anybody
-      const ek = Object.keys(EVENTS)[Math.random() * 3 | 0], E = EVENTS[ek];
+    { // something on the way that is not a fight with anybody: every leg, in a fixed order — the storm first
+      const ek = ['storm', 'belt', 'debris', 'ground', 'rocks', 'relay'][(d - 1) % 6], E = EVENTS[ek];
       g.setGoal(`第 ${d} 段 · ${E.goal}`); g.setBanner(`前方：${E.zh}`); g.say(L, '', `前方：${E.zh}。`);
       yield wait(2); yield* E.run(g, Math.min(3, 1 + (d >> 2))); yield clear(); yield wait(1.6);
     }
@@ -668,25 +709,40 @@ export class CampaignManager {
     g.dockCam = false; g.mode = 'play'; g.stageCard = null; g.goal = '';
     g.audio.setMood(n >= 9 ? 'peace' : 'war');
     if (n >= FREE_STAGE) g.audio.setMood('war');
-    this.gen = STAGES[n](g); this.cond = null;
+    this.gen = STAGES[n](g); this.cond = null; this.fast = 0;
   }
 
-  // debug: abandon whatever the script is waiting for and move to its next step
+  // N: abandon whatever is being flown right now — a wave, a stretch, a boss, a salvage, a docking — and run the
+  // script forward to the next thing that happens: the next scene, or the next boss.
   skipStep() {
     const w = this.g.world, vb = w.ents.find((e) => e.vesper);
-    if (vb && vb.hp > 9) { vb.hp = 9; w.vesperPhase(vb, 3); this.cond = null; return; }   // VESPER's question is not skipped: jump to it
-    w.ents.length = 0; w.lasers.length = 0; w.auto = null; w.supply = null; w.tune = null;
+    if (vb && vb.hp > 9) { vb.hp = 9; w.vesperPhase(vb, 3); this.cond = null; return; }   // VESPER stops to ask her question: jump to it
+    w.ents.length = 0; this.tidy(); w.auto = null; w.junk = null; w.supply = null; w.tune = null;
     if (w.box) w.box.done = true;
-    if (w.cargo) { w.cargo.done = true; }
-    if (w.vesper) { w.vesper.range = Math.max(0, w.vesper.range - 35); if (w.vesper.range <= 0) w.vesper.docked = true; }
-    this.cond = null;
+    if (w.cargo) w.cargo.done = true;
+    if (w.vesper) { w.vesper.range = 0; w.vesper.docked = true; }
+    this.cond = null; this.fast = 300;
+  }
+  // something that is a fight (or a job) of its own: skipping ahead stops when one appears
+  setPiece() { const w = this.g.world; return w.ents.some((e) => e.kind === 'boss') || !!(w.vesper && !w.vesper.docked) || !!(w.cargo && !w.cargo.done) || !!(w.box && !w.box.done); }
+  // what the skipped stretches threw into the sky goes away; a boss that has just arrived stays
+  tidy() {
+    const w = this.g.world, i = w.ents.findIndex((e) => e.kind === 'boss');
+    w.ents = i < 0 ? [] : w.ents.slice(i); w.lasers.length = 0; w.lances.length = 0; if (i < 0) w.sched.length = 0;
+    if (w.storm) w.storm.on = false;
+    if (w.belt) w.belt.on = false; w.rads.length = 0;
   }
 
   update(dt) {
+    const g = this.g;
     while (this.gen) {
-      if (this.cond && !this.cond(this.g, dt)) return;
+      if (this.cond && this.fast > 0) {
+        if (this.cond.scene || g.director.active || this.setPiece()) { this.fast = 0; this.tidy(); }
+        else { this.fast--; this.cond = null; }
+      }
+      if (this.cond && !this.cond(g, dt)) return;
       const r = this.gen.next();
-      if (r.done) { this.gen = null; this.cond = null; if (this.stage < LAST_STAGE) this.startStage(this.stage + 1, true); return; }
+      if (r.done) { this.gen = null; this.cond = null; this.fast = 0; if (this.stage < LAST_STAGE) this.startStage(this.stage + 1, true); return; }
       this.cond = r.value; dt = 0;
     }
   }

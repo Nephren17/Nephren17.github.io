@@ -48,7 +48,7 @@ export class World {
 
   reset() {
     this.ents = []; this.shots = []; this.blasts = []; this.lasers = []; this.parts = []; this.marks = []; this.muzzle = null; this.side = 1;
-    this.beamFx = null; this.laserFx = null; this.subFx = []; this.lances = []; this.sched = []; this.storm = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.cargo = null; this.auto = null; this.junk = null; this.junkT = 0;
+    this.beamFx = null; this.laserFx = null; this.subFx = []; this.lances = []; this.rads = []; this.belt = null; this.radIn = 0; this.sched = []; this.storm = null; this.tune = null; this.box = null; this.supply = null; this.vesper = null; this.cargo = null; this.auto = null; this.junk = null; this.junkT = 0;
     this.cool = 0; this.kills = 0;
   }
 
@@ -58,7 +58,18 @@ export class World {
   // ---------- spawners ----------
   spawnWarhead(o = {}) {
     const p = o.from ? o.from.slice() : v3.scale(coneDir(o.spread ?? 0.42), 110);
-    this.ents.push({ kind: 'warhead', p, d: v3.scale(v3.norm(p), -1), trail: [], tt: 0, speed: o.speed ?? 10, shield: o.shield ?? -1, flash: 0, hp: o.heavy ? 2 : 1, heavy: !!o.heavy, split: !!o.split, micro: !!o.micro, dmg: o.micro ? 6 : 14 });
+    this.ents.push({ kind: 'warhead', p, d: v3.scale(v3.norm(p), -1), trail: [], tt: 0, speed: o.speed ?? 10, shield: o.shield ?? -1, flash: 0, hp: o.heavy ? 2 : 1, heavy: !!o.heavy, split: !!o.split, micro: !!o.micro, rad: !!o.rad, dmg: o.micro || o.rad ? 6 : 14 });
+  }
+  // Radiation. A patch of space that is hot: c = where it is around the ship (the ship is at 0,0; same units as the
+  // lance's red circle), r = how big. While the ship sits inside one the hull burns away steadily, so the answer is to
+  // leave: sideways (SPACE + W/A/S/D), and the faster we are flying the sooner it has gone by. warn = seconds of glow first.
+  spawnRad(c, r = 7, dur = 8, warn = 0) { this.rads.push({ c: [clamp(c[0], -13, 13), clamp(c[1], -9, 9)], r, t: -warn, dur }); }
+  // a dirty warhead went off: shot down far away it is just dust; close in (or on the hull) it leaves a cloud where it died
+  radBurst(p, hit) {
+    const d = v3.len(p);
+    if (hit) { this.spawnRad([0, 0], 9, 8); this.g.setBanner('脏弹命中 —— 整条船泡在辐射里，快平移出去'); return; }
+    if (d > 42) { this.g.setBanner('脏弹在远处打掉了 —— 尘散了，没事'); return; }
+    this.spawnRad([p[0] * 0.5, p[1] * 0.5], 5 + 3 * (1 - d / 42), 7); this.g.setBanner('脏弹打近了 —— 留下一团辐射，别往里钻');
   }
   // The ship translated by `d` (world units): everything free-flying slides the other way.
   shift(d) {
@@ -69,6 +80,7 @@ export class World {
     for (const q of this.parts) mv(q.p);
     for (const m of this.marks) mv(m.p);
     for (const l of this.lances) { l.c[0] -= d[0]; l.c[1] -= d[1]; }
+    for (const l of this.rads) { l.c[0] -= d[0]; l.c[1] -= d[1]; }
   }
   vesperPos() { const o = this.g.off; return [-o[0], -o[1], Math.max(1.2, this.vesper.range)]; }
   spawnSwarm(n, shield = -1) {
@@ -197,6 +209,7 @@ export class World {
   // Shooting something down right on top of us is not free: the blast and the fragments still arrive.
   closeKill(e, p) {
     const g = this.g, d = v3.len(p), live = e.kind === 'warhead' || e.kind === 'flak' || e.kind === 'mine';
+    if (e.rad) this.radBurst(p, false);
     if (!live || d > 15) { g.blastNear(p, 6e5); return; }
     const k = 1 - d / 15;                                          // 150 m and closer: it hurts, more the closer it was
     g.hullHit(Math.round(2 + 7 * k), p, 8e5 + 1.4e6 * k); g.setBanner(`近炸 ${(d * 10).toFixed(0)} 米 —— 太近了，下次早点打`);
@@ -388,7 +401,7 @@ export class World {
       l.t += dt;
       if (!l.fired && l.t >= l.warn) { l.fired = true; g.audio.beam(); g.tear(0.12); if (Math.hypot(l.c[0], l.c[1]) < 4.6) { g.hullHit(13, [l.c[0], l.c[1], 3], 5e5); g.setBanner('被能量束烧到'); } else g.setBanner('能量束擦过去了'); }
     }
-    this.lances = this.lances.filter((l) => l.t < l.warn + 0.45);
+    this.lances = this.lances.filter((l) => l.t < l.warn + 0.9);
     const tn = this.tune;
     if (tn && !tn.done) {
       if (tn.kind === 'swarm' && !this.ents.some((e) => e.kind === 'drone')) this.tune = null;
@@ -418,6 +431,15 @@ export class World {
     }
 
     if (g.jamT > 0) g.jamT -= dt;
+    { // radiation: the patches age (faster the faster we fly), and whatever the ship is sitting in burns the hull
+      let dose = 0; const bl = this.belt;
+      for (const q of this.rads) { q.t += dt * (q.t < 0 ? 1 : Math.max(0.6, g.spd)); if (q.t > 0 && q.t < q.dur && Math.hypot(q.c[0], q.c[1]) < q.r) dose += 6; }
+      this.rads = this.rads.filter((q) => q.t < q.dur);
+      if (bl) { bl.t += dt; bl.a = clamp(bl.a + (bl.on ? dt / 1.2 : -dt / 1.5), 0, 1); if (bl.on) { bl.prog = Math.min(1, bl.prog + dt * g.spd / bl.len); dose += bl.rate; } else if (bl.a <= 0) this.belt = null; }
+      if (dose > 0 && g.mode === 'play') { g.hull -= dose * dt * g.diff.dmg; g.hullT = g.time; if ((this.radTick = (this.radTick || 0) - dt * (1 + dose)) <= 0) { this.radTick = rnd(0.25, 1.1); g.audio.tick(); } }
+      this.radIn = clamp(this.radIn + (dose > 2 ? dt * 3 : -dt * 2), 0, 1);
+      if (dose > 2 && !this.radSaid) { this.radSaid = 4; g.setBanner('在辐射区里 —— 船体在掉：空格 + W/A/S/D 平移出去'); } else if (this.radSaid > 0) this.radSaid -= dt;
+    }
     if (this.storm) { const sm = this.storm; sm.t += dt; sm.a = clamp(sm.a + (sm.on ? dt / 1.6 : -dt / 2.2), 0, 1); sm.pulse = Math.max(0, sm.pulse - dt * 0.9); if (!sm.on && sm.a <= 0) this.storm = null; }
     if (this.blindT > 0) { this.blindT -= dt; g.flash = Math.max(g.flash, Math.min(1, this.blindT * 1.2)); }
     for (const e of this.ents.slice()) {
@@ -575,12 +597,12 @@ export class World {
         continue;
       }
       if (e.kind === 'warhead') {
-        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(e.dmg ?? 14, e.p, e.micro ? 7e5 : 1.6e6); }
+        if (L < 3.4) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); g.hullHit(e.dmg ?? 14, e.p, e.micro ? 7e5 : 1.6e6); if (e.rad) this.radBurst(e.p, true); }
         else if (out && !e.passed) {
           e.passed = true;
           if (L < 16) { // proximity fuse on a near miss: no hull damage, but the blast still shoves us
             this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.6, R: 6, own: false }); this.boom(e.p, 0.7, g.th.hot);
-            g.blastNear(e.p, 1.6e6); g.setBanner('近炸');
+            g.blastNear(e.p, 1.6e6); g.setBanner('近炸'); if (e.rad) this.radBurst(e.p, false);
           } else if (L < 34) { g.audio.sweep(0.4, 900, 160, 0.08); g.setBanner('躲开了'); }
         } else if (out && L > 40) this.remove(e);
       } else if (L < e.fuse) { this.remove(e); this.blasts.push({ p: e.p, t: 0, dur: 0.5, R: 5, own: false }); g.hull -= 3; g.blastNear(e.p, 4e5); }
@@ -722,6 +744,16 @@ export class World {
   }
 
   remove(e) { const i = this.ents.indexOf(e); if (i >= 0) this.ents.splice(i, 1); }
+  // The recogniser that draws the labelled boxes runs on the ship's computer. With more modules bolted on than the
+  // computer can serve (Loadout: st.lag seconds), it falls behind: a new contact gets its box late, and the box is
+  // drawn where the thing was when it was last looked at, not where it is now.
+  seen(e, pr, g) {
+    const lag = g.gear.st.lag;
+    if (!lag) { e.box = null; return true; }
+    if (!e.box) e.box = { x: pr.x, y: pr.y, t: g.time, born: g.time };
+    else if (g.time - e.box.t >= lag) { e.box.x = pr.x; e.box.y = pr.y; e.box.t = g.time; }
+    return g.time - e.box.born >= lag;
+  }
 
   // ---------- drawing (inside the main CRT clip) ----------
   // A solar storm, seen from inside it: the sun's glare off to one side, the wind as streaks blowing out of it,
@@ -767,17 +799,62 @@ export class World {
     // what the wind is doing for us
     if (sm.a > 0.5) { c.fillStyle = '#9dffd2'; c.globalAlpha = 0.6 + 0.4 * Math.sin(t * 5); c.font = `700 20px ${FONT.gost}`; c.textAlign = 'center'; c.fillText('СОЛНЕЧНЫЙ ВЕТЕР · 太阳风充能中 —— 激光回充 ×2.5 · 光扫 [V] 冷却 ×6', CX, R.y + 140); c.textAlign = 'left'; c.globalAlpha = 1; }
   }
+  // Radiation, drawn as what the tube does when it is being irradiated: a sick green haze over the belt with snow in it,
+  // and every hot patch a pool of green light with the trefoil in the middle and a rim that crawls.
+  drawRad(c, g) {
+    const T = g.time, bl = this.belt;
+    c.save(); c.beginPath(); c.rect(R.x, R.y, R.w, R.h); c.clip(); c.globalCompositeOperation = 'lighter';
+    if (bl) {
+      const A = bl.a, gr = c.createLinearGradient(0, R.y, 0, R.y + R.h); gr.addColorStop(0, `rgba(120,255,90,${0.05 * A})`); gr.addColorStop(0.5, `rgba(60,255,150,${0.11 * A})`); gr.addColorStop(1, `rgba(190,255,60,${0.2 * A})`);
+      c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h);
+      for (let i = 0; i < 70; i++) {                                                            // trapped particles streaming past: the faster we fly, the longer the streaks
+        const h1 = Math.sin(i * 91.7) * 43758.5, f1 = h1 - Math.floor(h1), h2 = Math.sin(i * 17.3) * 9631.1, f2 = h2 - Math.floor(h2), an = f1 * 6.283, u = (T * (0.25 + 0.5 * f2) * g.spd + f2 * 5) % 1, r0 = 60 + u * u * 1100, ln = (20 + 90 * u) * g.spd;
+        c.strokeStyle = `rgba(${i % 4 ? '150,255,120' : '255,255,200'},${0.5 * A * u})`; c.lineWidth = 1 + 2 * u;
+        c.beginPath(); c.moveTo(CX + Math.cos(an) * r0, CY + Math.sin(an) * r0 * 0.6); c.lineTo(CX + Math.cos(an) * (r0 + ln), CY + Math.sin(an) * (r0 + ln) * 0.6); c.stroke();
+      }
+      c.fillStyle = '#d8ffc0'; for (let i = 0; i < 46; i++) { const h = Math.sin((i + Math.floor(T * 24) * 13) * 78.233) * 43758.5, f = h - Math.floor(h), h2 = Math.sin((i * 7 + Math.floor(T * 24)) * 39.4) * 2751.3, f2 = h2 - Math.floor(h2); c.globalAlpha = 0.5 * A * f; c.fillRect(R.x + f * R.w, R.y + f2 * R.h, 2 + 3 * f2, 2); }   // snow: particles going straight through the camera
+      c.globalAlpha = 1;
+    }
+    for (const q of this.rads) {
+      const x = CX + q.c[0] * 46, y = CY - q.c[1] * 46, rr = q.r * 46, pre = q.t < 0, life = pre ? 0.35 + 0.3 * Math.sin(T * 14) : Math.min(1, (q.dur - q.t) / 1.2), k = pre ? 0.5 : 1;
+      const gr = c.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, `rgba(190,255,90,${0.34 * life * k})`); gr.addColorStop(0.6, `rgba(90,255,120,${0.2 * life * k})`); gr.addColorStop(0.92, `rgba(60,255,160,${0.3 * life * k})`); gr.addColorStop(1, 'rgba(60,255,160,0)');
+      c.fillStyle = gr; c.beginPath(); c.arc(x, y, rr, 0, 7); c.fill();
+      c.strokeStyle = pre ? `rgba(255,255,255,${0.5 + life})` : `rgba(200,255,120,${0.9 * life})`; c.lineWidth = pre ? 4 : 3; c.setLineDash(pre ? [14, 10] : []); c.lineDashOffset = -T * 60; c.beginPath();                                                  // the rim boils (before it lights: a white dashed ring, blinking)
+      for (let i = 0; i <= 48; i++) { const an = i / 48 * 6.2832, r1 = rr * (0.96 + 0.035 * Math.sin(an * 7 + T * 3) + 0.02 * Math.sin(an * 13 - T * 5)); i ? c.lineTo(x + Math.cos(an) * r1, y + Math.sin(an) * r1) : c.moveTo(x + r1, y); }
+      c.stroke(); c.setLineDash([]);
+      c.fillStyle = `rgba(220,255,140,${0.75 * life})`;                                                                                      // the trefoil
+      for (let b3 = 0; b3 < 3; b3++) { const a0 = b3 * 2.0944 - 1.5708 + T * 0.4; c.beginPath(); c.arc(x, y, 46, a0 - 0.5, a0 + 0.5); c.arc(x, y, 16, a0 + 0.5, a0 - 0.5, true); c.closePath(); c.fill(); }
+      c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill();
+      for (let i = 0; i < 12; i++) { const h = Math.sin(i * 12.9 + q.r) * 43758.5, f = h - Math.floor(h), u = (T * (0.3 + 0.4 * f) + f * 3) % 1, an = f * 6.283 + i; c.globalAlpha = (1 - u) * life * 0.9; c.fillRect(x + Math.cos(an) * rr * f * 0.9 - 2, y + Math.sin(an) * rr * f * 0.9 - u * 60, 4, 4); }   // motes rising off it
+      c.globalAlpha = 1;
+    }
+    if (this.radIn > 0) { const k = this.radIn, gr = c.createRadialGradient(CX, CY, R.h * 0.25, CX, CY, R.w * 0.62); gr.addColorStop(0, 'rgba(120,255,90,0)'); gr.addColorStop(1, `rgba(150,255,70,${0.45 * k * (0.8 + 0.2 * Math.sin(T * 20))})`); c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h); }
+    c.restore();
+    c.textAlign = 'center'; c.font = `700 17px ${FONT.gost}`;
+    for (const q of this.rads) { c.fillStyle = q.t < 0 ? '#ffffff' : '#d8ffa0'; c.fillText(q.t < 0 ? `辐射斑 ${(-q.t).toFixed(1)}s 后亮起 · 离开` : '辐射 · 别停在里面', CX + q.c[0] * 46, CY - q.c[1] * 46 - q.r * 46 - 12); }
+    if (bl && bl.a > 0.3) { const w0 = 520, x0 = CX - w0 / 2, y0 = R.y + 196;
+      c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x0, y0, w0, 16); c.fillStyle = '#b8ff7a'; c.fillRect(x0, y0, w0 * bl.prog, 16); c.strokeStyle = '#d8ffa0'; c.lineWidth = 2; c.strokeRect(x0, y0, w0, 16);
+      c.fillStyle = '#d8ffa0'; c.font = `700 20px ${FONT.gost}`; c.fillText(`РАДИАЦИОННЫЙ ПОЯС · 辐射带 —— 已穿过 ${Math.round(bl.prog * 100)}% · 航速 ×${g.spd.toFixed(1)} · 推油门出得快`, CX, y0 - 10); }
+    c.textAlign = 'left';
+  }
   draw(c, g) {
     const th = g.th;
     c.textBaseline = 'alphabetic';
     if (this.storm) this.drawStorm(c, g);
+    if (this.belt || this.rads.length || this.radIn > 0) this.drawRad(c, g);
     // laser sweeps
     for (const l of this.lasers) {
       const off = (l.t / l.dur - 0.5) * 2 * 760, col = PHASE[l.color].col;
-      c.save(); c.translate(CX, CY); c.rotate(l.ang);
-      c.fillStyle = col; c.globalAlpha = 0.16; c.fillRect(off - 26, -900, 52, 1800);
-      c.globalAlpha = 1; c.fillRect(off - 3, -900, 6, 1800); c.fillStyle = '#fff'; c.fillRect(off - 1, -900, 2, 1800);
-      c.restore();
+      const T = g.time, rgb = `${parseInt(col.slice(1, 3), 16)},${parseInt(col.slice(3, 5), 16)},${parseInt(col.slice(5, 7), 16)}`;
+      c.save(); c.translate(CX, CY); c.rotate(l.ang); c.globalCompositeOperation = 'lighter';
+      const gr = c.createLinearGradient(off - 300, 0, off + 60, 0);                               // a sheet of light: a long wake behind it, a hard white edge in front
+      gr.addColorStop(0, `rgba(${rgb},0)`); gr.addColorStop(0.6, `rgba(${rgb},0.13)`); gr.addColorStop(0.8, `rgba(${rgb},0.5)`); gr.addColorStop(0.833, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.85, `rgba(${rgb},0.55)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = gr; c.fillRect(off - 300, -900, 360, 1800);
+      c.strokeStyle = `rgba(${rgb},0.4)`; c.lineWidth = 2; c.beginPath();                          // folds trailing in the wake
+      for (let i = 0; i < 30; i++) { const y = -900 + ((i * 71 + T * 150) % 1800), x = off - 10 - (i * 53 % 190), len = 40 + (i * 37 % 110); c.moveTo(x, y); c.lineTo(x, y + len); }
+      c.stroke();
+      c.fillStyle = '#ffffff'; for (let i = 0; i < 16; i++) { const y = -900 + ((i * 137 + T * 420) % 1800); c.globalAlpha = 0.5 + 0.5 * Math.sin(i * 5 + T * 9); c.fillRect(off + Math.sin(i * 9 + T * 7) * 12 - 1.5, y, 3, 16); }   // sparks riding the edge
+      c.restore(); c.globalAlpha = 1;
       c.fillStyle = col; c.font = `700 22px ${FONT.gost}`; c.textAlign = 'center';
       c.fillText(`ЛАЗЕРНАЯ РАЗВЁРТКА · LASER SWEEP — ФАЗА [${l.color + 1}] ${PHASE[l.color].name}`, CX, R.y + 104); c.textAlign = 'left';
     }
@@ -870,6 +947,7 @@ export class World {
         // A solid body in perspective: smoke puffs left behind in world space, a tapered fuselage
         // from the far tail to the near nose, fins, and a nose cone that looms as it closes.
         const rn = Math.min(300, F_MAIN * 0.55 / pr.z); s = Math.max(4, Math.min(rn, 90));
+        if (e.rad) { const rr = s * 2.6 + 14, gr = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, rr); gr.addColorStop(0, 'rgba(190,255,90,0.55)'); gr.addColorStop(1, 'rgba(90,255,120,0)'); c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = gr; c.beginPath(); c.arc(pr.x, pr.y, rr * (0.9 + 0.1 * Math.sin(g.time * 12)), 0, 7); c.fill(); c.restore(); }
         e.trail.forEach((tp, i) => {
           const q = g.proj(tp); if (!q.vis) return;
           const age = 1 - i / e.trail.length;
@@ -958,17 +1036,18 @@ export class World {
       // Detection box: everything that can hit the hull gets a labelled frame (class, confidence, range),
       // the way a vision model marks what it has found. Amber while far, red and blinking when close.
       const boxed = e.kind === 'warhead' || e.kind === 'flak' || (e.kind === 'junk' && !e.bolt) || (e.kind === 'mine' && (e.live || e.rush));
-      if (boxed) {
+      if (boxed && this.seen(e, pr, g)) {
         const near = e.kind === 'mine' ? (e.tgt === 'cargo' && this.cargo ? v3.len(v3.sub(this.cargo.p, e.p)) < 22 : pr.z < 26) : pr.z < (e.kind === 'warhead' ? 35 : e.kind === 'junk' ? 26 : 22), hw = Math.max(26, s + 14), blink = near && Math.sin(g.time * 18) > 0;
         const col = near ? (blink ? '#ffffff' : '#ff4030') : th.fg;
         e.cf = e.cf || 0.72 + Math.random() * 0.1;
         const conf = Math.min(0.99, e.cf + (1 - Math.min(1, pr.z / 110)) * 0.2);
-        const lab = `${e.kind === 'warhead' ? (e.heavy ? '重型导弹' : e.split ? '分裂导弹' : e.micro ? '微型导弹' : '导弹') : e.kind === 'junk' ? (e.rock ? (e.big ? '小行星' : '碎石') : e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
-        c.strokeStyle = col; c.lineWidth = near ? 3.5 : 2; c.strokeRect(pr.x - hw, pr.y - hw, hw * 2, hw * 2);
+        const lab = `${e.kind === 'warhead' ? (e.rad ? '脏弹·辐射' : e.heavy ? '重型导弹' : e.split ? '分裂导弹' : e.micro ? '微型导弹' : '导弹') : e.kind === 'junk' ? (e.rock ? (e.big ? '小行星' : '碎石') : e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
+        const bx2 = e.box ? e.box.x : pr.x, by2 = e.box ? e.box.y : pr.y;                 // where the recogniser last saw it (the same place, unless the computer is overloaded)
+        c.strokeStyle = col; c.lineWidth = near ? 3.5 : 2; c.strokeRect(bx2 - hw, by2 - hw, hw * 2, hw * 2);
         c.font = `700 14px ${FONT.mono}`; c.textAlign = 'left';
         const tw = c.measureText(lab).width + 12;
-        c.fillStyle = col; c.fillRect(pr.x - hw - (near ? 1.75 : 1), pr.y - hw - 20, tw, 20);
-        c.fillStyle = '#0b0706'; c.fillText(lab, pr.x - hw + 5, pr.y - hw - 5);
+        c.fillStyle = col; c.fillRect(bx2 - hw - (near ? 1.75 : 1), by2 - hw - 20, tw, 20);
+        c.fillStyle = '#0b0706'; c.fillText(lab, bx2 - hw + 5, by2 - hw - 5);
       }
       if (e.shield >= 0) {
         const col = PHASE[e.shield].col;
@@ -982,6 +1061,7 @@ export class World {
         if (e.hint === undefined) { const seen = g.phaseHints || (g.phaseHints = [0, 0, 0]); e.hint = seen[e.shield] < 2; if (e.hint) seen[e.shield]++; }
         if (e.hint) { tag = `按 ${e.shield + 1}`; tcol = PHASE[e.shield].col; }
       }
+      else if (e.kind === 'warhead' && e.rad) { tag = pr.z > 42 ? '趁远打掉' : '太近 · 打了留辐射'; tcol = '#b8ff7a'; }
       else if (e.kind === 'warhead' && pr.z < 35) { tag = '躲'; tcol = '#ffffff'; }
       else if (e.kind === 'mine') { if (e.live || e.rush) { tag = e.rush ? '补一枪' : '活引信 · 打这颗'; tcol = '#ffffff'; } else if (e.ch) { tag = '哑雷 · 别打'; tcol = th.dim; } }
       else if (e.kind === 'junk' && !e.bolt && pr.z < 40) { tag = e.grab ? '打掉' : e.big ? '躲' : '打掉或躲'; tcol = '#ffffff'; }
@@ -994,15 +1074,43 @@ export class World {
     }
     // laser pulse: a spear of light from the emitter under the frame — fat and white-hot at the muzzle,
     // a needle at the target — with a bead of light racing up it, a muzzle flare and a strike flash
-    for (const l of this.lances) { // an energy lance: a thin line and a closing ring on the spot it has locked, then the beam itself
-      const a = g.proj(l.from), b = { x: CX + l.c[0] * 46, y: CY - l.c[1] * 46 }; if (!a.vis) continue;
-      c.save(); c.globalCompositeOperation = 'lighter';
-      if (!l.fired) { const k = l.t / l.warn; c.strokeStyle = '#ff3a6a'; c.globalAlpha = 0.35 + 0.5 * k; c.lineWidth = 1.5 + 2 * k; c.setLineDash([18, 12]); c.lineDashOffset = -g.time * 120; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]);
-        c.lineWidth = 3; c.globalAlpha = 0.9; c.beginPath(); c.arc(b.x, b.y, 210 * (1 - k) + 4.6 * 46 * k, 0, 7); c.stroke(); c.globalAlpha = 0.04 + 0.1 * k; c.fillStyle = '#ff3a6a'; c.beginPath(); c.arc(b.x, b.y, 4.6 * 46, 0, 7); c.fill();
-      } else { const k = 1 - (l.t - l.warn) / 0.45, dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1, nx = -dy / n, ny = dx / n; c.globalAlpha = k;
-        for (const [w0, w1, col] of [[10, 190, '#ff3a6a'], [4, 90, '#ffffff']]) { c.fillStyle = col; c.beginPath(); c.moveTo(a.x + nx * w0, a.y + ny * w0); c.lineTo(b.x + nx * w1, b.y + ny * w1); c.lineTo(b.x - nx * w1, b.y - ny * w1); c.lineTo(a.x - nx * w0, a.y - ny * w0); c.closePath(); c.fill(); } }
-      c.restore();
-      if (!l.fired) { c.fillStyle = '#ffffff'; c.font = `700 16px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(`能量束 ${(l.warn - l.t).toFixed(1)}s · 离开红圈`, b.x, b.y - 4.6 * 46 - 10); c.textAlign = 'left'; }
+    for (const l of this.lances) { // an energy lance from the ground: light gathers at the emitter, a sight line tightens onto the spot it has locked, then the beam
+      const a = g.proj(l.from), b = { x: CX + l.c[0] * 46, y: CY - l.c[1] * 46 }, RR = 4.6 * 46, T = g.time; if (!a.vis) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1, nx = -dy / n, ny = dx / n;
+      const beam = (w0, w1, col, al) => { c.globalAlpha = al; c.fillStyle = col; c.beginPath(); c.moveTo(a.x + nx * w0, a.y + ny * w0); c.lineTo(b.x + nx * w1, b.y + ny * w1); c.lineTo(b.x - nx * w1, b.y - ny * w1); c.lineTo(a.x - nx * w0, a.y - ny * w0); c.closePath(); c.fill(); };
+      const glow = (x, y, r, stops) => { const gr = c.createRadialGradient(x, y, 0, x, y, r); for (const [o, cl] of stops) gr.addColorStop(o, cl); c.globalAlpha = 1; c.fillStyle = gr; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+      c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+      if (!l.fired) {
+        const k = l.t / l.warn, k2 = k * k;
+        glow(a.x, a.y, 34 + 96 * k2, [[0, `rgba(255,255,255,${0.95 * k})`], [0.22, `rgba(255,110,150,${0.6 * k})`], [1, 'rgba(255,40,100,0)']]);
+        c.fillStyle = '#ffd0dc'; for (let i = 0; i < 9; i++) { const u = 1 - ((T * 0.9 + i * 0.37) % 1), an = i * 0.7 + T * 2.6, rr = u * (60 + 70 * k); c.globalAlpha = (1 - u) * k; c.beginPath(); c.arc(a.x + Math.cos(an) * rr, a.y + Math.sin(an) * rr * 0.6, 1.5 + 2.5 * (1 - u), 0, 7); c.fill(); }   // motes falling into the emitter
+        beam(1, RR * (1 - k) * 0.85 + 4, '#ff2a66', 0.04 + 0.09 * k);                                                  // the cone it is still searching in
+        c.globalAlpha = 0.25 + 0.55 * k; c.strokeStyle = '#ff7a9c'; c.lineWidth = 1 + 1.6 * k; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+        c.fillStyle = '#ffffff'; for (let j = 0; j < 5; j++) { const u = (T * 1.5 + j / 5) % 1, u2 = u * u; c.globalAlpha = 0.85 * k * (1 - u * 0.4); c.beginPath(); c.arc(a.x + dx * u2, a.y + dy * u2, 1.5 + 5 * u2, 0, 7); c.fill(); }   // beads running down the line toward us
+        glow(b.x, b.y, RR, [[0, `rgba(255,60,110,${0.05 + 0.2 * k2})`], [0.8, `rgba(255,40,100,${0.03 + 0.07 * k})`], [1, 'rgba(255,40,100,0)']]);
+        c.strokeStyle = '#ff3a6a'; c.globalAlpha = 0.9; c.lineWidth = 2.5; c.beginPath(); c.arc(b.x, b.y, RR, 0, 7); c.stroke();
+        c.globalAlpha = 0.2 + 0.5 * k; c.lineWidth = 2; c.beginPath(); c.arc(b.x, b.y, RR + 280 * (1 - k) * (1 - k), 0, 7); c.stroke();
+        c.globalAlpha = 0.3 + 0.45 * k; c.lineWidth = 6; c.lineCap = 'butt'; c.setLineDash([RR * 0.52, RR * 0.265]); c.lineDashOffset = T * (60 + 120 * k); c.beginPath(); c.arc(b.x, b.y, RR - 12, 0, 6.2832); c.stroke(); c.setLineDash([]);
+        c.strokeStyle = '#ffffff'; c.globalAlpha = 0.95; c.lineWidth = 4; c.beginPath(); c.arc(b.x, b.y, RR + 10, -1.5708, -1.5708 + 6.2832 * (1 - k)); c.stroke();           // the time left, as an arc that burns down
+        c.fillStyle = '#ffffff'; c.globalAlpha = 0.5 + 0.5 * k;
+        for (let q = 0; q < 4; q++) { const an = q * 1.5708 + 0.7854 + T * 0.5, r1 = RR * (1.5 - 0.42 * k), cx2 = Math.cos(an), sy2 = Math.sin(an); c.beginPath(); c.moveTo(b.x + cx2 * r1, b.y + sy2 * r1); c.lineTo(b.x + cx2 * (r1 + 26) - sy2 * 12, b.y + sy2 * (r1 + 26) + cx2 * 12); c.lineTo(b.x + cx2 * (r1 + 26) + sy2 * 12, b.y + sy2 * (r1 + 26) - cx2 * 12); c.closePath(); c.fill(); }
+        if (k > 0.78 && Math.sin(T * 50) > 0) glow(b.x, b.y, RR, [[0, 'rgba(255,255,255,0.22)'], [1, 'rgba(255,60,110,0)']]);
+      } else {
+        const u = (l.t - l.warn) / 0.9, hot = Math.max(0, 1 - u / 0.4), fl = 0.86 + 0.14 * Math.sin(T * 95);
+        if (hot > 0) {
+          beam(16 * fl, (270 * hot + 30) * fl, '#ff1f5e', 0.2 * hot); beam(10, 160 * hot * fl + 14, '#ff4d86', 0.5 * hot); beam(5, 84 * hot * fl + 8, '#ffc0d4', 0.85 * hot); beam(2.5, 36 * hot * fl + 4, '#ffffff', hot);
+          glow(b.x, b.y, RR * 1.7, [[0, `rgba(255,255,255,${hot})`], [0.3, `rgba(255,120,160,${0.7 * hot})`], [1, 'rgba(255,40,100,0)']]);
+          glow(a.x, a.y, 150, [[0, `rgba(255,255,255,${hot})`], [0.3, `rgba(255,110,150,${0.5 * hot})`], [1, 'rgba(255,40,100,0)']]);
+        }
+        c.strokeStyle = '#ffd0e0'; c.globalAlpha = Math.max(0, 1 - u); c.lineWidth = 7 * (1 - u) + 1; c.beginPath(); c.arc(b.x, b.y, RR * (0.4 + 1.7 * eo(u)), 0, 7); c.stroke();        // the shock ring
+        c.lineWidth = 2.5; for (let i = 0; i < 16; i++) { const an = i * 0.3927 + l.c[0] * 3 + (i % 3) * 0.11, r0 = RR * (0.35 + (1.3 + 0.5 * (i % 4) / 3) * eo(u)), ln = 46 * (1 - u); c.strokeStyle = i % 2 ? '#ffffff' : '#ff6a94'; c.beginPath(); c.moveTo(b.x + Math.cos(an) * r0, b.y + Math.sin(an) * r0); c.lineTo(b.x + Math.cos(an) * (r0 + ln), b.y + Math.sin(an) * (r0 + ln)); c.stroke(); }
+        c.strokeStyle = '#ff9ab8'; c.globalAlpha = 0.55 * Math.max(0, 1 - u); c.lineWidth = 2 + 3 * (1 - u); c.beginPath();                                                          // the ionised trail it leaves, wavering
+        for (let i = 0; i <= 14; i++) { const f = i / 14, wob = Math.sin(i * 1.7 + T * 22) * 9 * u * f; i ? c.lineTo(a.x + dx * f + nx * wob, a.y + dy * f + ny * wob) : c.moveTo(a.x, a.y); }
+        c.stroke();
+        glow(b.x, b.y, RR, [[0, `rgba(255,90,130,${0.28 * Math.max(0, 1 - u)})`], [1, 'rgba(255,40,100,0)']]);
+      }
+      c.restore(); c.globalAlpha = 1;
+      if (!l.fired) { c.fillStyle = '#ffffff'; c.font = `700 17px ${FONT.gost}`; c.textAlign = 'center'; c.fillText(`地面能量束 ${(l.warn - l.t).toFixed(1)}s · 离开红圈`, b.x, b.y - RR - 26); c.textAlign = 'left'; }
     }
     { const u = g.gear.ult; // our own big gun: a pillar of light building at the left edge, then walking across the picture
       if (u.ch > 0 || u.sw > 0) { const k = u.sw > 0 ? u.sw / g.gear.ULT_SW : 0, x = R.x + R.w * k, ch = u.ch > 0 ? 1 - u.ch / g.gear.ULT_CH : 1, wd = 30 + 90 * ch;

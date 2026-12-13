@@ -269,6 +269,7 @@ export function busScene(g, p, dir) {
     draw(c, t) { draw(c, t); },
     // Skipping a scene never skips a decision: it fast-forwards to the next MAGI vote and stops there.
     voting() { return !!vote && vote.pick === null; },
+    hasVote() { return !!vote; },
     skipToVote() {
       if (vote) return true;
       const i = queue.findIndex((l) => l && !Array.isArray(l) && l.vote);

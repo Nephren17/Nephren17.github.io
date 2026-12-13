@@ -2,6 +2,7 @@
 //   { dur, events:[{t, fn, sfx?}], update(t, dt), draw(ctx, t), end() }
 // Events fire once as time passes; skipping fires the remaining state events (not the sounds).
 import { lootScene, refitScene, recapScene, hookScene } from './Refit.js';
+import { taleScene } from './Tale.js';
 import { W, H, RECT, FONT } from '../config.js';
 import { drawAvatar } from './AvatarRenderer.js';
 import { vnScene, busScene } from './StoryScenes.js';
@@ -658,7 +659,7 @@ SCENES.credits = (g, p) => {
 
 // ---- the free watch: pick a sparring partner, or a drill ----
 const FREE = [['alice', 'ALICE', '侦察 · 镜头'], ['betty', 'BETTY', '护盾 · 三色'], ['cora', 'CORA', '无人机 · 波形'], ['doris', 'DORIS', '聚光镜 · 穿相'], ['elsie', 'ELSIE', '电子战 · 假目标'], ['faye', 'FAYE', '布雷 · 夜班'], ['vesper', 'VESPER', '主星 · 六招连打'],
-  ['dock', '对接演习', 'СТЫКОВКА · 不开火，靠上去'], ['salvage', '回收演习', 'ЗАХВАТ · 追上残骸，机械臂抓取']];
+  ['dock', '对接演习', 'СТЫКОВКА · 不开火，靠上去'], ['salvage', '回收演习', 'ЗАХВАТ · 追上残骸，机械臂抓取'], ['storm', '太阳风暴', 'БУРЯ · 极光、等离子，电白送'], ['belt', '辐射带', 'РАДИАЦИЯ · 没人开火，推油门冲出去']];
 SCENES.select = (g) => {
   let now = 0, i = Math.max(0, FREE.findIndex((f) => f[0] === g.freePick)), rects = [];
   const sc = {
@@ -666,9 +667,9 @@ SCENES.select = (g) => {
     update(t) { now = t; },
     key(code) {
       const mv = (n) => { i = n; g.audio.tick(); return true; };
-      if (code === 'ArrowLeft' || code === 'KeyA') return mv(i < 7 ? (i + 6) % 7 : i === 7 ? 8 : 7);
-      if (code === 'ArrowRight' || code === 'KeyD') return mv(i < 7 ? (i + 1) % 7 : i === 7 ? 8 : 7);
-      if (code === 'ArrowDown' || code === 'KeyS' || code === 'ArrowUp' || code === 'KeyW') return mv(i < 7 ? (i > 3 ? 8 : 7) : i === 7 ? 1 : 5);
+      if (code === 'ArrowLeft' || code === 'KeyA') return mv(i < 7 ? (i + 6) % 7 : 7 + (i - 7 + 3) % 4);
+      if (code === 'ArrowRight' || code === 'KeyD') return mv(i < 7 ? (i + 1) % 7 : 7 + (i - 7 + 1) % 4);
+      if (code === 'ArrowDown' || code === 'KeyS' || code === 'ArrowUp' || code === 'KeyW') return mv(i < 7 ? (i < 2 ? 7 : i < 4 ? 8 : i < 6 ? 9 : 10) : (i - 7) * 2);
       if (code === 'Enter' || code === 'Space') { if (now > 0.3) go(); return true; }
       return false;
     },
@@ -682,14 +683,14 @@ SCENES.select = (g) => {
       const [mx, my] = bend(g), hov = g.time - (g.mseen || -9) < 0.15;
       const tw = 228, gp = 20, x0 = 102, y0 = 280;
       FREE.forEach(([id, name, sub], n) => {
-        const drill = n >= 7, r = drill ? { i: n, x: x0 + (n - 7) * 868, y: 700, w: 848, h: 130 } : { i: n, x: x0 + n * (tw + gp), y: y0, w: tw, h: tw + 110 };
+        const drill = n >= 7, r = drill ? { i: n, x: x0 + (n - 7) * 434, y: 700, w: 420, h: 130 } : { i: n, x: x0 + n * (tw + gp), y: y0, w: tw, h: tw + 110 };
         rects.push(r);
         if (hov && mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h && i !== n) { i = n; g.audio.tick(); }
         const on = i === n, wins = (g.freeWins || {})[id];
         c.fillStyle = on ? 'rgba(255,200,120,0.16)' : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h);
         if (!drill) drawAvatar(c, { who: id, state: on ? 'ALERT' : 'CALM', t: g.time, x: r.x, y: r.y, w: tw, h: tw, mat: 1 });
         c.strokeStyle = on ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 6 : 2; c.strokeRect(r.x, r.y, r.w, r.h);
-        if (drill) { T(c, name, r.x + 36, r.y + 62, 52, on ? '#ffffff' : CR, 'left', FONT.gost); T(c, sub, r.x + 36, r.y + 104, 26, on ? AM : 'rgba(233,220,192,0.55)', 'left', FONT.gost); }
+        if (drill) { T(c, name, r.x + 24, r.y + 60, 44, on ? '#ffffff' : CR, 'left', FONT.gost); T(c, sub, r.x + 24, r.y + 102, 18, on ? AM : 'rgba(233,220,192,0.55)', 'left', FONT.gost); }
         else { T(c, name, r.x + tw / 2, r.y + tw + 46, 36, on ? '#ffffff' : CR, 'center', FONT.mono); T(c, sub, r.x + tw / 2, r.y + tw + 84, 22, on ? AM : 'rgba(233,220,192,0.55)', 'center', FONT.gost); if (wins) T(c, '✔ ' + wins, r.x + tw - 12, r.y + 30, 24, AM, 'right', FONT.mono); }
       });
       T(c, '← → ↑ ↓ 选择　　回车或点击开始　　打完会回到这里', 102, 900, 30, 'rgba(233,220,192,0.7)', 'left', FONT.gost);
@@ -703,7 +704,7 @@ SCENES.select = (g) => {
   return sc;
 };
 
-SCENES.loot = lootScene; SCENES.refit = refitScene; SCENES.recap = recapScene; SCENES.hook = hookScene;
+SCENES.tale = taleScene; SCENES.loot = lootScene; SCENES.refit = refitScene; SCENES.recap = recapScene; SCENES.hook = hookScene;
 
 export class CutsceneDirector {
   constructor(g) { this.g = g; this.active = false; this.t = 0; this.sc = null; this.parts = []; }

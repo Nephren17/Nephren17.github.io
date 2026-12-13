@@ -29,50 +29,61 @@ export const KIND_ZH = { weapon: '武器', sensor: '传感', hull: '结构', pow
 // shape: parts in the hardpoint's own frame (side a, out o, forward f):
 //   ['box', a, o, f, half-a, half-o, half-f, colour]      ['cyl', a, o, f, radius, half-length, axis 'a'|'o'|'f', colour, end-radius?]
 const GREY = [156, 158, 156], DARK = [64, 66, 72], RED = [204, 62, 40], BLUE = [44, 78, 150], GOLD = [206, 166, 74], WHITE = [228, 228, 222], GLASS = [120, 200, 255], GRN = [110, 210, 150];
+export const GLOWS = [GLASS, GRN];        // parts in these colours are glass: they are drawn lit from inside
 export const MODS = {
   // ---- active ----
   emp: { zh: '全频段脉冲', ru: 'ЭМИ', kind: 'power', fit: AFT, active: true, cd: [42, 34, 26], col: '#9fd8ff',
     desc: (l) => `一键清屏：视野内的导弹、炮弹、雷、无人机、等离子弹全部引爆（动能弹和大块杂物清不掉）。冷却 ${[42, 34, 26][l - 1]} 秒。`,
-    shape: [['box', 0, 0.25, 0, 0.6, 0.25, 0.7, DARK], ['cyl', 0, 0.9, 0, 0.42, 0.4, 'o', BLUE], ['cyl', 0, 1.45, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 1.62, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 1.79, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 2.1, 0, 0.08, 0.3, 'o', WHITE]] },
+    shape: [['box', 0, 0.25, 0, 0.6, 0.25, 0.7, DARK], ['cyl', 0, 0.9, 0, 0.42, 0.4, 'o', BLUE], ['cyl', 0, 1.45, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 1.62, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 1.79, 0, 0.5, 0.06, 'o', GOLD], ['cyl', 0, 2.1, 0, 0.08, 0.3, 'o', WHITE], ['cyl', 0, 2.5, 0, 0.2, 0.12, 'o', GLASS, 0.08], ['box', 0.56, 0.95, 0, 0.06, 0.38, 0.2, GREY], ['box', -0.56, 0.95, 0, 0.06, 0.38, 0.2, GREY], ['box', 0, 0.95, 0.56, 0.2, 0.38, 0.06, GREY], ['box', 0, 0.95, -0.56, 0.2, 0.38, 0.06, GREY], ['cyl', 0, 0.52, 0, 0.5, 0.04, 'o', GOLD]] },
   burst: { zh: '近防炸环', ru: 'КАРТЕЧЬ', kind: 'weapon', fit: FWD, active: true, cd: [14, 11, 8], col: '#ffb060',
     desc: (l) => `把准星周围一小片里的东西清掉（不认颜色；动能弹清不掉）。冷却 ${[14, 11, 8][l - 1]} 秒。`,
-    shape: [['box', 0, 0.3, -0.1, 0.55, 0.3, 0.6, DARK], ['cyl', -0.28, 0.42, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0.28, 0.42, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0, 0.78, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0, 0.5, 1.4, 0.52, 0.05, 'f', RED]] },
+    shape: [['box', 0, 0.3, -0.1, 0.55, 0.3, 0.6, DARK], ['cyl', -0.28, 0.42, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0.28, 0.42, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0, 0.78, 0.8, 0.15, 0.55, 'f', GREY], ['cyl', 0, 0.5, 1.4, 0.52, 0.05, 'f', RED], ['cyl', 0.62, 0.3, -0.3, 0.26, 0.3, 'a', GREY], ['cyl', 0.94, 0.3, -0.3, 0.2, 0.03, 'a', GOLD], ['box', 0, 0.68, -0.45, 0.3, 0.1, 0.22, GOLD], ['cyl', 0, 0.84, -0.45, 0.07, 0.06, 'o', GLASS]] },
   over: { zh: '相位过载', ru: 'ФОРСАЖ', kind: 'weapon', fit: FWD, active: true, cd: [38, 32, 26], col: '#ffffff',
     desc: (l) => `${[5, 6.5, 8][l - 1]} 秒内激光不用充能、不认颜色。冷却 ${[38, 32, 26][l - 1]} 秒。`,
-    shape: [['box', 0, 0.28, 0, 0.42, 0.28, 0.9, RED], ['cyl', 0, 0.36, 1.3, 0.2, 0.45, 'f', WHITE, 0.12], ['cyl', 0, 0.36, 1.82, 0.26, 0.06, 'f', GLASS], ['box', 0, 0.72, -0.35, 0.28, 0.16, 0.3, GOLD], ['cyl', 0.5, 0.3, -0.2, 0.1, 0.6, 'f', GREY], ['cyl', -0.5, 0.3, -0.2, 0.1, 0.6, 'f', GREY]] },
+    shape: [['box', 0, 0.28, 0, 0.42, 0.28, 0.9, RED], ['cyl', 0, 0.36, 1.3, 0.2, 0.45, 'f', WHITE, 0.12], ['cyl', 0, 0.36, 1.82, 0.26, 0.06, 'f', GLASS], ['box', 0, 0.72, -0.35, 0.28, 0.16, 0.3, GOLD], ['cyl', 0.5, 0.3, -0.2, 0.1, 0.6, 'f', GREY], ['cyl', -0.5, 0.3, -0.2, 0.1, 0.6, 'f', GREY], ['box', 0, 0.6, 0.25, 0.46, 0.02, 0.07, WHITE], ['box', 0, 0.6, 0.5, 0.46, 0.02, 0.07, WHITE], ['box', 0, 0.6, 0.75, 0.46, 0.02, 0.07, WHITE], ['cyl', 0, 0.36, 0.86, 0.24, 0.04, 'f', GOLD], ['cyl', 0, 0.36, 1.9, 0.12, 0.03, 'f', WHITE]] },
   repair: { zh: '抢修机器人', ru: 'РЕМОНТ', kind: 'hull', fit: AFT, active: true, cd: [55, 45, 35], col: '#5dff7a',
     desc: (l) => `立刻修回 ${[25, 32, 40][l - 1]} 点船体。冷却 ${[55, 45, 35][l - 1]} 秒。`,
-    shape: [['box', 0, 0.28, 0, 0.55, 0.28, 0.75, WHITE], ['cyl', 0.3, 0.9, 0.35, 0.07, 0.38, 'o', GOLD], ['cyl', 0.3, 1.3, 0.6, 0.06, 0.3, 'f', GOLD], ['box', 0.3, 1.3, 0.95, 0.12, 0.05, 0.08, DARK], ['cyl', -0.3, 0.75, -0.3, 0.2, 0.2, 'o', GRN]] },
+    shape: [['box', 0, 0.28, 0, 0.55, 0.28, 0.75, WHITE], ['cyl', 0.3, 0.9, 0.35, 0.07, 0.38, 'o', GOLD], ['cyl', 0.3, 1.3, 0.6, 0.06, 0.3, 'f', GOLD], ['box', 0.3, 1.3, 0.95, 0.12, 0.05, 0.08, DARK], ['cyl', -0.3, 0.75, -0.3, 0.2, 0.2, 'o', GRN], ['cyl', 0.3, 1.3, 0.3, 0.1, 0.1, 'a', DARK], ['box', 0.22, 1.3, 1.08, 0.03, 0.03, 0.1, GOLD], ['box', 0.38, 1.3, 1.08, 0.03, 0.03, 0.1, GOLD], ['box', 0, 0.58, 0.45, 0.3, 0.02, 0.2, RED], ['box', -0.3, 0.6, 0.3, 0.14, 0.04, 0.14, DARK]] },
   // ---- passive, directional: they only work inside the cone their hardpoint looks into ----
   turret: { zh: '点防御炮', ru: 'ТУРЕЛЬ', kind: 'weapon', fit: FWD, arc: [1, 1.2, 1.45], col: '#ff8a5a',
     desc: (l) => `辅助射击：每 ${[2.6, 2.0, 1.5][l - 1]} 秒自动打一发它这一侧最近的导弹或炮弹（颜色对不上的不打）。只管它朝向的那一片。`,
-    shape: [['cyl', 0, 0.16, 0, 0.5, 0.16, 'o', DARK], ['box', 0, 0.56, 0.05, 0.32, 0.24, 0.42, GREY], ['cyl', -0.12, 0.6, 1.0, 0.06, 0.62, 'f', DARK], ['cyl', 0.12, 0.6, 1.0, 0.06, 0.62, 'f', DARK], ['box', 0, 0.86, -0.15, 0.16, 0.08, 0.16, RED]] },
+    shape: [['cyl', 0, 0.16, 0, 0.5, 0.16, 'o', DARK], ['box', 0, 0.56, 0.05, 0.32, 0.24, 0.42, GREY], ['cyl', -0.12, 0.6, 1.0, 0.06, 0.62, 'f', DARK], ['cyl', 0.12, 0.6, 1.0, 0.06, 0.62, 'f', DARK], ['box', 0, 0.86, -0.15, 0.16, 0.08, 0.16, RED], ['cyl', -0.12, 0.6, 1.6, 0.09, 0.05, 'f', GOLD], ['cyl', 0.12, 0.6, 1.6, 0.09, 0.05, 'f', GOLD], ['cyl', 0.3, 0.9, 0.2, 0.1, 0.08, 'f', GLASS], ['box', -0.42, 0.5, -0.1, 0.1, 0.16, 0.26, GOLD], ['cyl', 0, 0.34, 0, 0.42, 0.03, 'o', GOLD]] },
   aim: { zh: '火控雷达', ru: 'РЛС', kind: 'sensor', fit: FWD, arc: [1.15, 1.4, 1.7], col: '#ffe9c4',
     desc: (l) => `辅助瞄准：它朝向的那一片里，锁定范围扩大 ${[80, 130, 180][l - 1]}%，准星离目标远一些也能打中。`,
-    shape: [['cyl', 0, 0.4, 0, 0.09, 0.4, 'o', GREY], ['cyl', 0, 1.05, 0.12, 0.72, 0.1, 'f', WHITE, 0.3], ['cyl', 0, 1.05, 0.42, 0.05, 0.22, 'f', DARK], ['box', 0, 0.2, -0.3, 0.3, 0.2, 0.2, DARK]] },
+    shape: [['cyl', 0, 0.4, 0, 0.09, 0.4, 'o', GREY], ['cyl', 0, 1.05, 0.12, 0.72, 0.1, 'f', WHITE, 0.3], ['cyl', 0, 1.05, 0.42, 0.05, 0.22, 'f', DARK], ['box', 0, 0.2, -0.3, 0.3, 0.2, 0.2, DARK], ['cyl', 0, 1.05, 0.03, 0.74, 0.025, 'f', GOLD], ['cyl', 0, 1.05, 0.66, 0.08, 0.05, 'f', GLASS], ['cyl', 0, 0.82, 0, 0.14, 0.1, 'o', DARK], ['box', 0.2, 0.44, -0.3, 0.05, 0.05, 0.05, RED]] },
   armor: { zh: '附加装甲', ru: 'БРОНЯ', kind: 'hull', fit: FWD, arc: [1.25, 1.55, 1.9], col: '#d7dfe2',
     desc: (l) => `从它朝向的那一侧打来的伤害减少 ${[40, 52, 62][l - 1]}%。别的方向不管。`,
-    shape: [['box', 0, 0.1, 0, 1.25, 0.1, 2.0, GREY], ['box', -0.62, 0.26, 0.9, 0.5, 0.07, 0.8, DARK], ['box', 0.62, 0.26, 0.9, 0.5, 0.07, 0.8, DARK], ['box', -0.62, 0.26, -0.9, 0.5, 0.07, 0.8, DARK], ['box', 0.62, 0.26, -0.9, 0.5, 0.07, 0.8, DARK], ['box', 0, 0.3, 0, 0.1, 0.05, 1.9, GOLD]] },
+    shape: [['box', 0, 0.1, 0, 1.25, 0.1, 2.0, GREY], ['box', -0.62, 0.26, 0.9, 0.5, 0.07, 0.8, DARK], ['box', 0.62, 0.26, 0.9, 0.5, 0.07, 0.8, DARK], ['box', -0.62, 0.26, -0.9, 0.5, 0.07, 0.8, DARK], ['box', 0.62, 0.26, -0.9, 0.5, 0.07, 0.8, DARK], ['box', 0, 0.3, 0, 0.1, 0.05, 1.9, GOLD], ['box', 0, 0.3, 0, 1.2, 0.05, 0.08, GOLD], ['cyl', -1.05, 0.24, 1.75, 0.07, 0.04, 'o', WHITE], ['cyl', 1.05, 0.24, 1.75, 0.07, 0.04, 'o', WHITE], ['cyl', -1.05, 0.24, -1.75, 0.07, 0.04, 'o', WHITE], ['cyl', 1.05, 0.24, -1.75, 0.07, 0.04, 'o', WHITE]] },
   react: { zh: '反应装甲', ru: 'ДЗ', kind: 'hull', fit: FWD, arc: [1.25, 1.55, 1.9], col: '#ff5533',
     desc: (l) => `挨打时自动炸开，清掉它朝向那一侧 ${[220, 300, 380][l - 1]} 米内的来袭物。每 ${[20, 15, 10][l - 1]} 秒一次。`,
-    shape: [['box', -0.55, 0.14, 0.55, 0.42, 0.14, 0.42, RED], ['box', 0.55, 0.14, 0.55, 0.42, 0.14, 0.42, RED], ['box', -0.55, 0.14, -0.55, 0.42, 0.14, 0.42, RED], ['box', 0.55, 0.14, -0.55, 0.42, 0.14, 0.42, RED], ['box', 0, 0.06, 0, 1.1, 0.06, 1.1, DARK]] },
+    shape: [['box', -0.55, 0.14, 0.55, 0.42, 0.14, 0.42, RED], ['box', 0.55, 0.14, 0.55, 0.42, 0.14, 0.42, RED], ['box', -0.55, 0.14, -0.55, 0.42, 0.14, 0.42, RED], ['box', 0.55, 0.14, -0.55, 0.42, 0.14, 0.42, RED], ['box', 0, 0.06, 0, 1.1, 0.06, 1.1, DARK], ['box', -0.55, 0.29, 0.55, 0.3, 0.015, 0.06, GOLD], ['box', 0.55, 0.29, 0.55, 0.3, 0.015, 0.06, GOLD], ['box', -0.55, 0.29, -0.55, 0.3, 0.015, 0.06, GOLD], ['box', 0.55, 0.29, -0.55, 0.3, 0.015, 0.06, GOLD], ['cyl', 0, 0.2, 0, 0.1, 0.1, 'o', WHITE]] },
   // ---- passive, no direction ----
   twin: { zh: '双联分光镜', ru: 'СПАРКА', kind: 'weapon', fit: FWD, col: '#c9b3ff',
     desc: (l) => `每一发激光顺带打中目标旁边的 ${l} 个小目标。`,
-    shape: [['box', 0, 0.26, -0.45, 0.5, 0.26, 0.32, BLUE], ['cyl', -0.3, 0.3, 0.45, 0.13, 0.75, 'f', GREY], ['cyl', 0.3, 0.3, 0.45, 0.13, 0.75, 'f', GREY], ['cyl', -0.3, 0.3, 1.24, 0.17, 0.05, 'f', GLASS], ['cyl', 0.3, 0.3, 1.24, 0.17, 0.05, 'f', GLASS]] },
+    shape: [['box', 0, 0.26, -0.45, 0.5, 0.26, 0.32, BLUE], ['cyl', -0.3, 0.3, 0.45, 0.13, 0.75, 'f', GREY], ['cyl', 0.3, 0.3, 0.45, 0.13, 0.75, 'f', GREY], ['cyl', -0.3, 0.3, 1.24, 0.17, 0.05, 'f', GLASS], ['cyl', 0.3, 0.3, 1.24, 0.17, 0.05, 'f', GLASS], ['box', 0, 0.3, 0.5, 0.34, 0.05, 0.08, DARK], ['cyl', -0.3, 0.3, 0.1, 0.16, 0.04, 'f', GOLD], ['cyl', 0.3, 0.3, 0.1, 0.16, 0.04, 'f', GOLD], ['cyl', 0, 0.62, -0.45, 0.14, 0.1, 'o', GLASS, 0.02]] },
   lance: { zh: '穿甲透镜', ru: 'ЛИНЗА', kind: 'weapon', fit: FWD, col: '#ff4a3a',
     desc: (l) => `打 Boss 的伤害提高 ${[35, 60, 90][l - 1]}%。`,
-    shape: [['box', 0, 0.28, -0.2, 0.34, 0.28, 0.5, DARK], ['cyl', 0, 0.34, 0.9, 0.22, 0.65, 'f', GOLD, 0.3], ['cyl', 0, 0.34, 1.6, 0.34, 0.06, 'f', GLASS], ['cyl', 0, 0.34, 0.5, 0.3, 0.05, 'f', DARK]] },
+    shape: [['box', 0, 0.28, -0.2, 0.34, 0.28, 0.5, DARK], ['cyl', 0, 0.34, 0.9, 0.22, 0.65, 'f', GOLD, 0.3], ['cyl', 0, 0.34, 1.6, 0.34, 0.06, 'f', GLASS], ['cyl', 0, 0.34, 0.5, 0.3, 0.05, 'f', DARK], ['cyl', 0, 0.34, 1.5, 0.37, 0.04, 'f', RED], ['cyl', 0, 0.34, 1.0, 0.31, 0.03, 'f', DARK], ['box', 0.4, 0.3, -0.2, 0.05, 0.2, 0.36, GREY], ['box', -0.4, 0.3, -0.2, 0.05, 0.2, 0.36, GREY]] },
   prism: { zh: '自适应棱镜', ru: 'ПРИЗМА', kind: 'sensor', fit: FWD, col: '#5dff7a',
     desc: (l) => (l >= 3 ? '导弹、无人机、Boss 的颜色护盾全部自动对上。' : l === 2 ? '导弹和无人机的颜色自动对上；打 Boss 颜色不对时有一半机会穿透。' : '带颜色的导弹和无人机不用切相位，自动对上。'),
-    shape: [['cyl', 0, 0.2, 0, 0.4, 0.2, 'o', DARK], ['cyl', 0, 0.8, 0, 0.34, 0.42, 'o', GRN, 0.02], ['cyl', 0, 0.42, 0, 0.44, 0.04, 'o', GOLD]] },
+    shape: [['cyl', 0, 0.2, 0, 0.4, 0.2, 'o', DARK], ['cyl', 0, 0.8, 0, 0.34, 0.42, 'o', GRN, 0.02], ['cyl', 0, 0.42, 0, 0.44, 0.04, 'o', GOLD], ['box', 0.4, 0.62, 0, 0.025, 0.24, 0.025, GREY], ['box', -0.2, 0.62, 0.35, 0.025, 0.24, 0.025, GREY], ['box', -0.2, 0.62, -0.35, 0.025, 0.24, 0.025, GREY], ['cyl', 0, 1.26, 0, 0.05, 0.05, 'o', WHITE]] },
   cap: { zh: '副电容', ru: 'КОНДЕНСАТОР', kind: 'power', fit: AFT, col: '#5aa0ff',
     desc: (l) => `激光充能加快 ${[25, 40, 52][l - 1]}%，大招冷却缩短 ${[10, 18, 25][l - 1]}%。`,
-    shape: [['box', 0, 0.12, 0, 0.75, 0.12, 0.5, DARK], ['cyl', -0.38, 0.7, 0, 0.28, 0.46, 'o', BLUE], ['cyl', 0.38, 0.7, 0, 0.28, 0.46, 'o', BLUE], ['cyl', -0.38, 1.2, 0, 0.12, 0.06, 'o', GOLD], ['cyl', 0.38, 1.2, 0, 0.12, 0.06, 'o', GOLD]] },
+    shape: [['box', 0, 0.12, 0, 0.75, 0.12, 0.5, DARK], ['cyl', -0.38, 0.7, 0, 0.28, 0.46, 'o', BLUE], ['cyl', 0.38, 0.7, 0, 0.28, 0.46, 'o', BLUE], ['cyl', -0.38, 1.2, 0, 0.12, 0.06, 'o', GOLD], ['cyl', 0.38, 1.2, 0, 0.12, 0.06, 'o', GOLD], ['cyl', -0.38, 0.5, 0, 0.3, 0.03, 'o', GOLD], ['cyl', 0.38, 0.5, 0, 0.3, 0.03, 'o', GOLD], ['box', 0, 1.24, 0, 0.38, 0.03, 0.05, RED], ['cyl', 0, 0.34, 0.42, 0.07, 0.06, 'o', GLASS]] },
   tank: { zh: '推进剂罐', ru: 'БАК', kind: 'power', fit: AFT, col: '#ffc878',
     desc: (l) => `推进剂消耗减少 ${[35, 50, 62][l - 1]}%，平移躲避快 ${[15, 25, 35][l - 1]}%。`,
-    shape: [['cyl', 0, 0.55, 0, 0.5, 0.85, 'f', GOLD], ['cyl', 0, 0.55, 1.0, 0.5, 0.16, 'f', GOLD, 0.2], ['cyl', 0, 0.55, -1.0, 0.2, 0.16, 'f', GOLD, 0.5], ['cyl', 0, 0.55, 0.3, 0.53, 0.05, 'f', GREY], ['cyl', 0, 0.55, -0.3, 0.53, 0.05, 'f', GREY]] },
+    shape: [['cyl', 0, 0.55, 0, 0.5, 0.85, 'f', GOLD], ['cyl', 0, 0.55, 1.0, 0.5, 0.16, 'f', GOLD, 0.2], ['cyl', 0, 0.55, -1.0, 0.2, 0.16, 'f', GOLD, 0.5], ['cyl', 0, 0.55, 0.3, 0.53, 0.05, 'f', GREY], ['cyl', 0, 0.55, -0.3, 0.53, 0.05, 'f', GREY], ['cyl', 0, 0.55, -1.26, 0.09, 0.14, 'f', DARK], ['cyl', 0.3, 1.02, 0, 0.04, 0.7, 'f', WHITE], ['cyl', 0, 1.1, 0.55, 0.09, 0.07, 'o', RED], ['box', 0, 0.04, 0, 0.3, 0.04, 0.7, DARK]] },
 };
+// What a module asks of the ship. Everything on board shares one computer and one bus:
+//   cpu — computing. The same computer runs the recogniser that boxes and labels incoming things, the fire-control
+//         lock and the point-defence gun. Ask it for more than CPU_MAX and all of those fall behind.
+//   pw  — power. Ask the bus for more than it carries and the laser capacitor and the big gun recharge slower.
+//         (A spare capacitor bank ADDS to the bus instead of drawing from it.)
+// Nothing stops the player from bolting everything on; the ship just gets slower in the head, or in the gun.
+export const CPU_MAX = 8, PW_MAX = 8;
+const COST = { emp: [1, 3], burst: [1, 2], over: [2, 4], repair: [3, 2], turret: [4, 2], aim: [4, 1], armor: [0, 0], react: [1, 1], twin: [1, 3], lance: [0, 3], prism: [4, 1], cap: [0, 0], tank: [0, 0] };
+for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; }
+export const COST_ZH = (m) => (m === MODS.cap ? '算力 0 · 给母线加电 +2/+3/+4' : `算力 ${m.cpu} · 能源 ${m.pw}`);
 export const MOD_IDS = Object.keys(MODS);
 const tbl = (a, l) => (l > 0 ? a[Math.min(3, l) - 1] : 0);
 
@@ -131,6 +142,14 @@ export class Loadout {
     s.twin = e('twin'); s.prism = e('prism'); s.react = e('react');
     s.propK = 1 - tbl([0.35, 0.5, 0.62], e('tank')); s.strafeK = 1 + tbl([0.15, 0.25, 0.35], e('tank'));
     this.actives = this.cur.slots.filter((id) => id && MODS[id].active).slice(0, 2);   // F, G
+    // the two budgets
+    s.cpu = 0; s.pw = 0; for (const id of this.cur.slots) if (id) { s.cpu += MODS[id].cpu; s.pw += MODS[id].pw; }
+    s.pwMax = PW_MAX + tbl([2, 3, 4], e('cap'));
+    s.cpuOver = Math.max(0, s.cpu / CPU_MAX - 1); s.pwOver = Math.max(0, s.pw / s.pwMax - 1);
+    s.lag = s.cpuOver > 0 ? 0.25 + 1.1 * s.cpuOver : 0;                      // seconds the recogniser runs behind
+    s.pwK = 1 + 0.9 * s.pwOver;                                             // recharge times are multiplied by this
+    if (s.cpuOver > 0) { s.aimK = 1 + (s.aimK - 1) / (1 + 2 * s.cpuOver); if (s.turret) s.turret *= 1 + 1.5 * s.cpuOver; }
+    s.ultK *= s.pwK;
     this.rev++;
   }
   cdOf(id) { return MODS[id].cd[Math.max(1, Math.min(3, this.eff(id))) - 1]; }

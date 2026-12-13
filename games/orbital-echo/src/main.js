@@ -207,7 +207,7 @@ function sim(dt) {
   g.spd += (thrSpd(g.thr) * (g.gear.slow ? 0.3 : 1) - g.spd) * Math.min(1, dt * (g.gear.slow ? 2.5 : 0.9));
   g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * g.gear.st.propK * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
-  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * g.gear.st.chargeK * (g.lowPower ? 1.3 : 1) * (g.world.storm ? 0.4 : 1)));   // the laser capacitor takes about 1.3 s to refill
+  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * g.gear.st.chargeK * g.gear.st.pwK * (g.lowPower ? 1.3 : 1) * (g.world.storm ? 0.4 : 1)));   // the laser capacitor takes about 1.3 s to refill
     if (was && g.charge >= 1) { g.readyT = g.time; g.audio.ready(); } }
   g.gear.update(dt);
   g.world.update(dt);
@@ -229,23 +229,24 @@ function start(free) {
   if (st >= 1 && st <= RUN_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
   else { g.mode = 'boot'; g.director.play('boot', {}, () => g.campaign.startStage(1)); }
 }
-// Debug shortcuts. N: next stage (from the title: power on; in the last stage: play the ending).
-// B: skip whatever the current stage is waiting for (a wave, a salvage, a story scene).
 // The machine keeps a two-digit year. One watch a day: stage 1 is 09/19, the next one 09/20, …
 g.dateParts = () => { const d = new Date(1991, 8, 19 + Math.max(0, (g.campaign ? g.campaign.stage : 1) - 1)); return [String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'), g.year.slice(-2)]; };
 if (new URLSearchParams(location.search).has('dbg')) window.__g  = g;   // ?dbg: expose the state for testing
+// N skips whatever is in front of you, with nothing held back: the title, the power-on, a scene (a second press
+// on a vote casts the first option for you), the equipment pick (you get the highlighted one), the refit bay,
+// a wave, a stretch of flying, a boss, a salvage, the docking, the credits; after a death it carries on from
+// the next step. It never leaves the chapter by itself — B (or SHIFT+N) is the one that jumps to the next chapter.
 function debugNext(stepOnly) {
-  if (g.mode === 'title' || g.mode === 'end' || g.director.name === 'credits' && g.director.active) return;     // the title is where the difficulty is chosen: no shortcut past it
-  if (g.campaign.stage >= FREE_STAGE && !stepOnly) return;
-  if (g.director.active && g.director.sc.noDebug) return;                                                    // choosing equipment is a decision too                                                    // the free watch has no next stage
-  // A decision is never skipped. With a vote on screen both keys do nothing; and until this stage's
-  // vote has been cast, N only steps forward like B (which stops at the vote) instead of leaving the stage.
-  const sc0 = g.director.active && g.director.sc;
-  if (sc0 && sc0.voting && sc0.voting()) return;
-  if (!stepOnly && g.mode === 'play' && !Object.keys(g.votes || {}).some((k) => k.endsWith(String(g.campaign.stage)))) stepOnly = true;
-  if (g.director.active) { const boot = g.mode === 'boot'; g.director.skip(true, !stepOnly); if (boot || stepOnly) return; }
+  if (g.mode === 'end') return;
+  if (g.mode === 'title') return start();
+  if (stepOnly) {
+    if (g.director.active) { const sc = g.director.sc; g.director.skip(true, !!(sc.hasVote && sc.hasVote())); return; }
+    if (g.mode === 'dead') { if (g.run) return restart(); g.zarya.force = null; g.resetShip(); g.mode = 'play'; }
+    return g.campaign.skipStep();
+  }
+  if (g.campaign.stage >= FREE_STAGE) return debugNext(true);                                                 // the free watch and the expedition have no next chapter
+  if (g.director.active) { const boot = g.mode === 'boot' || g.director.name === 'credits'; g.director.skip(true, true); if (boot) return; }
   if (g.mode === 'dead') { g.zarya.force = null; g.dead = null; g.mode = 'play'; }
-  if (stepOnly) return g.campaign.skipStep();
   const st = g.campaign.stage;
   if (st < LAST_STAGE) { g.campaign.startStage(st + 1); g.setBanner('调试：跳到第 ' + (st + 1) + ' 章'); }
   else { g.campaign.gen = null; g.world.reset(); g.finish(g.votes && g.votes.watch9); }
@@ -279,8 +280,8 @@ addEventListener('keydown', (e) => {
   const vn = g.director.active && g.director.sc.vn;
   if (e.code === 'Enter' || (vn && e.code === 'Space')) { if (e.repeat) return; if (vn) g.director.advance(); else g.director.skip(); }
   if (e.code === 'Escape') g.director.skip();
-  if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
-  if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
+  if (e.code === 'KeyN' && !e.repeat) debugNext(!e.shiftKey);   // N: skip whatever is on screen     SHIFT+N: next chapter
+  if (e.code === 'KeyB' && !e.repeat) debugNext(false);         // B: next chapter
   if (e.code === 'KeyR') restart();
   if ((e.code === 'KeyF' || e.code === 'KeyG') && !e.repeat && canAct()) g.gear.use(e.code === 'KeyF' ? 0 : 1);
   if (e.code === 'KeyV' && !e.repeat && canAct()) g.gear.fireUlt();

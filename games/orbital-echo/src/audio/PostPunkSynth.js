@@ -109,7 +109,7 @@ export class PostPunkSynth {
 
     // tape hiss
     const hiss = this._loopNoise(); const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3200;
-    const hg = C.createGain(); hg.gain.value = 0.014; hiss.connect(hp); hp.connect(hg); hg.connect(this.master);
+    const hg = this.hissGain = C.createGain(); hg.gain.value = 0.014; hiss.connect(hp); hp.connect(hg); hg.connect(this.master);
     // RCS gas hiss (continuous, gain-controlled)
     const rn = this._loopNoise(); const rb = C.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 2100; rb.Q.value = 0.6;
     this.rcsGain = C.createGain(); this.rcsGain.gain.value = 0; rn.connect(rb); rb.connect(this.rcsGain); this.rcsGain.connect(this.sfx);
@@ -117,7 +117,7 @@ export class PostPunkSynth {
     this.humGain = C.createGain(); this.humGain.gain.value = 0;
     const hl = C.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 420;
     for (const f of [100, 200.6]) { const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(hl); o.start(); }
-    hl.connect(this.humGain); this.humGain.connect(this.sfx);
+    this.humBus = C.createGain(); hl.connect(this.humGain); this.humGain.connect(this.humBus); this.humBus.connect(this.sfx);
 
     this._next = C.currentTime + 0.1; this._step = 0;
     this._timer = setInterval(() => this._sched(), 40);
@@ -151,6 +151,8 @@ export class PostPunkSynth {
   // also what joins one piece to the next.
   applyVol() {
     if (!this.ctx) return;
+    // music switched off (or turned all the way down): the room goes properly quiet — no tape hiss, no transformer hum
+    { const quiet = this.pick === 'off' || this.vol.music <= 0 || this.vol.master <= 0; if (quiet !== this._quiet) { this._quiet = quiet; const t = this.ctx.currentTime; this.hissGain.gain.setTargetAtTime(quiet ? 0 : 0.014, t, 0.05); this.humBus.gain.setTargetAtTime(quiet ? 0 : 1, t, 0.05); } }
     const m = this.eff(), room = m === 'talk' ? [2600, 0.72] : m === 'tense' ? [1900, 0.8] : m === 'drift' ? [4200, 0.9] : [7200, 1];
     if (this._room !== m || this._volDirty) {
       const t = this.ctx.currentTime;
