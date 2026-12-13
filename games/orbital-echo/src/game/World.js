@@ -805,36 +805,25 @@ export class World {
     const T = g.time, bl = this.belt;
     c.save(); c.beginPath(); c.rect(R.x, R.y, R.w, R.h); c.clip(); c.globalCompositeOperation = 'lighter';
     if (bl) {
-      const A = bl.a, gr = c.createLinearGradient(0, R.y, 0, R.y + R.h); gr.addColorStop(0, `rgba(120,255,90,${0.05 * A})`); gr.addColorStop(0.5, `rgba(60,255,150,${0.11 * A})`); gr.addColorStop(1, `rgba(190,255,60,${0.2 * A})`);
-      c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h);
-      for (let i = 0; i < 70; i++) {                                                            // trapped particles streaming past: the faster we fly, the longer the streaks
-        const h1 = Math.sin(i * 91.7) * 43758.5, f1 = h1 - Math.floor(h1), h2 = Math.sin(i * 17.3) * 9631.1, f2 = h2 - Math.floor(h2), an = f1 * 6.283, u = (T * (0.25 + 0.5 * f2) * g.spd + f2 * 5) % 1, r0 = 60 + u * u * 1100, ln = (20 + 90 * u) * g.spd;
-        c.strokeStyle = `rgba(${i % 4 ? '150,255,120' : '255,255,200'},${0.5 * A * u})`; c.lineWidth = 1 + 2 * u;
-        c.beginPath(); c.moveTo(CX + Math.cos(an) * r0, CY + Math.sin(an) * r0 * 0.6); c.lineTo(CX + Math.cos(an) * (r0 + ln), CY + Math.sin(an) * (r0 + ln) * 0.6); c.stroke();
-      }
-      c.fillStyle = '#d8ffc0'; for (let i = 0; i < 46; i++) { const h = Math.sin((i + Math.floor(T * 24) * 13) * 78.233) * 43758.5, f = h - Math.floor(h), h2 = Math.sin((i * 7 + Math.floor(T * 24)) * 39.4) * 2751.3, f2 = h2 - Math.floor(h2); c.globalAlpha = 0.5 * A * f; c.fillRect(R.x + f * R.w, R.y + f2 * R.h, 2 + 3 * f2, 2); }   // snow: particles going straight through the camera
-      c.globalAlpha = 1;
+      // the belt has no shape: nothing is drawn in the sky for it, only a faint green cast at the edge of the tube and the bar below
+      const A = bl.a, gr = c.createRadialGradient(CX, CY, R.h * 0.42, CX, CY, R.w * 0.62); gr.addColorStop(0, 'rgba(120,255,90,0)'); gr.addColorStop(1, `rgba(150,255,70,${0.16 * A})`); c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h);
     }
     for (const q of this.rads) {
       const x = CX + q.c[0] * 46, y = CY - q.c[1] * 46, rr = q.r * 46, pre = q.t < 0, life = pre ? 0.35 + 0.3 * Math.sin(T * 14) : Math.min(1, (q.dur - q.t) / 1.2), k = pre ? 0.5 : 1;
-      const gr = c.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, `rgba(190,255,90,${0.34 * life * k})`); gr.addColorStop(0.6, `rgba(90,255,120,${0.2 * life * k})`); gr.addColorStop(0.92, `rgba(60,255,160,${0.3 * life * k})`); gr.addColorStop(1, 'rgba(60,255,160,0)');
-      c.fillStyle = gr; c.beginPath(); c.arc(x, y, rr, 0, 7); c.fill();
-      c.strokeStyle = pre ? `rgba(255,255,255,${0.5 + life})` : `rgba(200,255,120,${0.9 * life})`; c.lineWidth = pre ? 4 : 3; c.setLineDash(pre ? [14, 10] : []); c.lineDashOffset = -T * 60; c.beginPath();                                                  // the rim boils (before it lights: a white dashed ring, blinking)
-      for (let i = 0; i <= 48; i++) { const an = i / 48 * 6.2832, r1 = rr * (0.96 + 0.035 * Math.sin(an * 7 + T * 3) + 0.02 * Math.sin(an * 13 - T * 5)); i ? c.lineTo(x + Math.cos(an) * r1, y + Math.sin(an) * r1) : c.moveTo(x + r1, y); }
-      c.stroke(); c.setLineDash([]);
+      c.fillStyle = `rgba(120,255,110,${0.1 * life * k})`; c.beginPath(); c.arc(x, y, rr, 0, 7); c.fill();                                    // a plain disc and a clean ring: what a dirty warhead leaves
+      c.strokeStyle = pre ? `rgba(255,255,255,${0.5 + life})` : `rgba(200,255,120,${0.8 * life})`; c.lineWidth = 2.5; c.setLineDash(pre ? [14, 10] : []); c.beginPath(); c.arc(x, y, rr, 0, 7); c.stroke(); c.setLineDash([]);
       c.fillStyle = `rgba(220,255,140,${0.75 * life})`;                                                                                      // the trefoil
-      for (let b3 = 0; b3 < 3; b3++) { const a0 = b3 * 2.0944 - 1.5708 + T * 0.4; c.beginPath(); c.arc(x, y, 46, a0 - 0.5, a0 + 0.5); c.arc(x, y, 16, a0 + 0.5, a0 - 0.5, true); c.closePath(); c.fill(); }
-      c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill();
-      for (let i = 0; i < 12; i++) { const h = Math.sin(i * 12.9 + q.r) * 43758.5, f = h - Math.floor(h), u = (T * (0.3 + 0.4 * f) + f * 3) % 1, an = f * 6.283 + i; c.globalAlpha = (1 - u) * life * 0.9; c.fillRect(x + Math.cos(an) * rr * f * 0.9 - 2, y + Math.sin(an) * rr * f * 0.9 - u * 60, 4, 4); }   // motes rising off it
+      for (let b3 = 0; b3 < 3; b3++) { const a0 = b3 * 2.0944 - 1.5708; c.beginPath(); c.arc(x, y, 34, a0 - 0.5, a0 + 0.5); c.arc(x, y, 12, a0 + 0.5, a0 - 0.5, true); c.closePath(); c.fill(); }
+      c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill();
       c.globalAlpha = 1;
     }
     if (this.radIn > 0) { const k = this.radIn, gr = c.createRadialGradient(CX, CY, R.h * 0.25, CX, CY, R.w * 0.62); gr.addColorStop(0, 'rgba(120,255,90,0)'); gr.addColorStop(1, `rgba(150,255,70,${0.45 * k * (0.8 + 0.2 * Math.sin(T * 20))})`); c.fillStyle = gr; c.fillRect(R.x, R.y, R.w, R.h); }
     c.restore();
     c.textAlign = 'center'; c.font = `700 17px ${FONT.gost}`;
     for (const q of this.rads) { c.fillStyle = q.t < 0 ? '#ffffff' : '#d8ffa0'; c.fillText(q.t < 0 ? `辐射斑 ${(-q.t).toFixed(1)}s 后亮起 · 离开` : '辐射 · 别停在里面', CX + q.c[0] * 46, CY - q.c[1] * 46 - q.r * 46 - 12); }
-    if (bl && bl.a > 0.3) { const w0 = 520, x0 = CX - w0 / 2, y0 = R.y + 196;
+    if (bl && bl.a > 0.3) { const w0 = 520, x0 = CX - w0 / 2, y0 = R.y + 150;
       c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x0, y0, w0, 16); c.fillStyle = '#b8ff7a'; c.fillRect(x0, y0, w0 * bl.prog, 16); c.strokeStyle = '#d8ffa0'; c.lineWidth = 2; c.strokeRect(x0, y0, w0, 16);
-      c.fillStyle = '#d8ffa0'; c.font = `700 20px ${FONT.gost}`; c.fillText(`РАДИАЦИОННЫЙ ПОЯС · 辐射带 —— 已穿过 ${Math.round(bl.prog * 100)}% · 航速 ×${g.spd.toFixed(1)} · 推油门出得快`, CX, y0 - 10); }
+      c.fillStyle = '#d8ffa0'; c.font = `700 20px ${FONT.gost}`; c.fillText(`РАДИАЦИОННЫЙ ПОЯС · 辐射带 · 船体持续受照 —— 已穿过 ${Math.round(bl.prog * 100)}% · 航速 ×${g.spd.toFixed(1)}`, CX, y0 - 10); }
     c.textAlign = 'left';
   }
   draw(c, g) {

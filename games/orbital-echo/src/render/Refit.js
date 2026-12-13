@@ -325,15 +325,6 @@ export function hookScene(g, { n }) {
 export function drawGearHud(c, g, r) {
   const gear = g.gear, CXm = r.x + r.w / 2, CYm = r.y + r.h / 2;
   c.save(); c.textBaseline = 'alphabetic'; c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip();
-  gear.cur.slots.forEach((id, n) => {
-    const cv = id && gear.cover(id); if (!cv) return;
-    const x = CXm + F_MAIN * cv.face[0] / cv.face[2], y = CYm - F_MAIN * cv.face[1] / cv.face[2], rad = F_MAIN * Math.tan(cv.half), fx = gear.fx.find((f) => f.id === id), k = fx ? 1 - fx.t / 0.5 : 0, col = MODS[id].col;
-    if (k > 0) { c.fillStyle = hexA(col, 0.16 * k); c.beginPath(); c.arc(x, y, rad, 0, 7); c.fill(); }
-    c.strokeStyle = hexA(col, 0.1 + 0.5 * k); c.lineWidth = 1; c.beginPath(); c.arc(x, y, rad, 0, 7); c.stroke();                                  // a hairline all the way round, and four bright corners that drift
-    c.strokeStyle = hexA(col, 0.5 + 0.5 * k); c.lineWidth = 2.5 + 2.5 * k; for (let q = 0; q < 4; q++) { const a0 = q * 1.5708 + 0.7854 + g.time * 0.12 + n; c.beginPath(); c.arc(x, y, rad, a0 - 0.15, a0 + 0.15); c.stroke(); }
-    const a = -2.2 + n * 0.5, lx = x + Math.cos(a) * rad, ly = y + Math.sin(a) * rad;
-    if (lx > r.x + 40 && lx < r.x + r.w - 40 && ly > r.y + 60 && ly < r.y + r.h - 120) T(c, MODS[id].zh, lx, ly - 5, 14, hexA(col, 0.6 + 0.4 * k), 'center', FONT.gost, '700');
-  });
   const bw = 196, bh = 38, y = r.y + r.h - bh - 64; let x = r.x + 14;
   const box = (key, name, ready, frac, right, hot) => {
     c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x, y, bw, bh);

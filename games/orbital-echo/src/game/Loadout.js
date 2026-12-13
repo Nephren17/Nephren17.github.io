@@ -113,7 +113,10 @@ export class Loadout {
   inArc(id, b) { const c = this.cover(id); if (!c) return false; const l = Math.hypot(b[0], b[1], b[2]) || 1; return Math.acos(Math.max(-1, Math.min(1, (b[0] * c.face[0] + b[1] * c.face[1] + b[2] * c.face[2]) / l))) < c.half; }
   // three modules to choose from: nothing already at level 3; what is owned comes up as an upgrade
   offer(n = 3) {
-    const pool = MOD_IDS.filter((id) => this.level(id) < 3), out = [];
+    // nothing that plays the game for you early on: no auto-firing turret in the very first pick, and no prism (auto colour
+    // match) until three modules are aboard — by then the player has switched phase by hand through at least two chapters
+    const have = Object.keys(this.cur.own).length;
+    const pool = MOD_IDS.filter((id) => this.level(id) < 3 && !(id === 'prism' && have < 3) && !(id === 'turret' && have < 1)), out = [];
     while (out.length < n && pool.length) out.push(pool.splice(Math.random() * pool.length | 0, 1)[0]);
     return out;
   }

@@ -132,13 +132,12 @@ const EVENTS = {
   } },
   // the radiation belt: nobody is shooting. The hull burns for as long as we are in it, so the throttle is the weapon —
   // faster means out sooner and less propellant left; and hot spots light up around the ship that have to be side-stepped
-  belt: { zh: '辐射带', goal: '辐射带：船体一直在掉 —— 按住 Shift 推油门冲出去 · 绿斑亮起来就空格 + W/A/S/D 躲开', *run(g, k) {
+  belt: { zh: '辐射带', goal: '辐射带：船体一直在掉 —— 按住 Shift 推油门冲出去', *run(g, k) {
     const w = g.world, b = w.belt = { prog: 0, len: 30 + 7 * k, rate: 1.0 + 0.3 * k, t: 0, a: 0, on: true };
     g.setBanner('进辐射带了 —— 船体持续受照：越快出去越好');
     yield wait(2.4);
     for (let i = 0; b.on && b.prog < 1; i++) {
-      w.spawnRad(i % 2 ? [rr(-10, 10), rr(-7, 7)] : [rr(-2.5, 2.5), rr(-2, 2)], rr(5.5, 7.5), 6, 1.5);
-      if (k >= 2 && i % 3 === 2) w.spawnRock(false);
+      if (i % 3 === 2) w.spawnRock(false);
       if (i === 2 && g.spd < 1.2) g.say(Z, '', '油门！按住 Shift。在这儿磨蹭一秒，船皮就薄一层。');
       yield wait(Math.max(1.6, 3.3 - 0.5 * k) / Math.max(0.8, rk(g)));
     }
@@ -314,7 +313,6 @@ const STAGES = {
       [Z, '', '下一批带护盾。三支电子枪是她的；切相位是你的，按 1、2、3；开火是我的。同色才打得穿。', { demo: 'phase', think: 0.8 }]);
     g.setStage(T, 'STAGE 2 · BARNARD\'S STAR · 巴纳德星');
     yield wait(3.4);
-    yield* storyEvent(g, 'e2r', 'belt', 0);
     g.setGoal('切到同色相位，击毁带护盾的目标');
     yield* burst(g, 6, 1.7, (i) => ({ speed: 9.5, shield: i % 3 }));
     yield clear();
