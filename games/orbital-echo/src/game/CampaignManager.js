@@ -56,6 +56,19 @@ function* tune(g, total) {
   }
   g.world.tune = null;
 }
+// A wreck has been hauled in: pick one of three modules out of it, then the refit bay.
+function* loot(g, first) { yield cut('loot', { first }); yield cut('refit'); }
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// The expedition's waves. d = how far out we are (1, 2, 3, ...): everything gets thicker with it.
+const WAVES = {
+  salvo: { zh: '导弹齐射', from: 1, *run(g, d) { yield* burst(g, Math.min(13, 4 + d), Math.max(0.55, 1.5 - 0.08 * d), () => ({ speed: 10 + Math.min(4, d * 0.4), shield: Math.random() < Math.min(0.6, 0.1 * d) ? rsh() : -1 })); } },
+  flak: { zh: '炮弹和碎片', from: 1, *run(g, d) { for (let i = 0; i < 3 + (d >> 1); i++) { g.world.spawnFlak([(Math.random() * 2 - 1) * 14, (Math.random() * 2 - 1) * 9, 60]); if (i % 2) g.world.spawnJunk(Math.random() < 0.3); else g.world.spawnWarhead({ speed: 10 }); yield wait(Math.max(0.9, 1.9 - 0.08 * d)); } } },
+  swarm: { zh: '无人机群', from: 2, *run(g, d) { g.world.spawnSwarm(4 + Math.min(6, d), d >= 5 ? () => rsh() : -1); yield wait(2); yield* burst(g, 2 + (d >> 1), 2.2, { speed: 10 }); } },
+  heavy: { zh: '重型和分裂导弹', from: 2, *run(g, d) { for (let i = 0; i < 3 + (d >> 1); i++) { g.world.spawnWarhead(i % 2 ? { speed: 9, split: true } : { speed: 9, heavy: true, shield: d >= 4 && Math.random() < 0.4 ? rsh() : -1 }); yield wait(Math.max(1.2, 2.4 - 0.1 * d)); } } },
+  mines: { zh: '雷串', from: 3, *run(g, d) { for (let i = 0; i < 1 + (d >> 2) + (d > 2 ? 1 : 0); i++) { g.world.spawnChain(3 + Math.min(3, d >> 1), { speed: 6.5 + Math.min(2.5, d * 0.25) }); yield wait(3.5); g.world.spawnWarhead({ speed: 11 }); yield wait(2); } } },
+  sweep: { zh: '彩色光扫', from: 3, *run(g, d) { for (let i = 0; i < 2 + (d >> 2); i++) { g.world.spawnLaser(rsh()); yield wait(1.6); g.world.spawnWarhead({ speed: 11, shield: rsh() }); yield wait(Math.max(2.2, 3.6 - 0.12 * d)); } } },
+};
+const BOSS_ZH = { alice: 'ALICE', betty: 'BETTY', cora: 'CORA', doris: 'DORIS', elsie: 'ELSIE', faye: 'FAYE', vesper: 'VESPER' };
 function* supply(g) { g.world.spawnSupply(); yield until(() => !g.world.supply); }
 
 const STAGES = {
@@ -120,6 +133,7 @@ const STAGES = {
       [Z, '', '她的核心和飞行记录器还固定在那块残骸里，就在机头前方。它还在漂，得你自己追：机头一直对准它，船才会靠过去。靠到二十米你松手，我开智能跟随，配速、刹停我来。路上有太空杂物，小的打掉，大的平移躲开。机械臂抓它要几秒：它还在漏气，自己会窜；还会有碎片冲着咱们飞过来，你用激光打掉，挨上一下它就脱手，得重抓。', { demo: 'salvage', think: 1.0, board: { title: '回收 ALICE 的核心', tasks: [[false, '机头对准漂着的残骸，靠到 20 米'], [false, '躲开太空杂物'], [false, '20 米内松手：智能跟随，机械臂抓取'], [false, '抓取时用激光打掉飞来的碎片，被撞就脱手']] } }]);
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null, { every: 6.5, big: 0.2, grab: 4.8 });
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-01 核心与飞行记录器已回收');
     g.setGoal('等待补给');
     yield wait(2.5);
@@ -202,6 +216,7 @@ const STAGES = {
     yield clear();
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-02 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
@@ -241,6 +256,7 @@ const STAGES = {
     yield clear();
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-03 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
@@ -279,6 +295,7 @@ const STAGES = {
     yield clear();
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-04 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
@@ -316,6 +333,7 @@ const STAGES = {
     yield clear();
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-05 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
@@ -351,6 +369,7 @@ const STAGES = {
     yield clear();
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
+    yield* loot(g);
     g.say(SYS, '', 'VESPER-06 核心与飞行记录器已回收');
     g.setGoal('等待补给火箭靠上来'); yield wait(2);
     yield* supply(g);
@@ -455,10 +474,45 @@ const STAGES = {
     }
   },
 };
+STAGES[11] = function* (g) {
+  // ---- 远征：捡装备、改装、一段一段往外打。船体不回满，打沉了从头来。和剧情无关。 ----
+  const run = g.run;
+  g.setStage('ДАЛЬНИЙ ПОХОД', 'EXPEDITION · 远征');
+  yield wait(1.4);
+  g.say(L, '', '远征台账已开。一段航程：几波来袭，一个大目标。打完拆装备。');
+  yield* loot(g, true);
+  let bosses = shuffle(Object.keys(BOSS_ZH).slice(0, 6)), last = '';
+  for (;;) {
+    run.depth++; const d = run.depth;
+    run.spdK = Math.min(1.5, 1 + 0.045 * (d - 1)); run.dmgK = 1 + 0.06 * (d - 1); g.bossK = 1 + 0.18 * (d - 1);
+    g.setStage(`УЧАСТОК ${d}`, `第 ${d} 段航程`);
+    yield wait(3.2); g.stageCard = null;
+    const nW = d < 3 ? 2 : 3;
+    for (let w = 1; w <= nW; w++) {
+      const pool = Object.keys(WAVES).filter((k) => WAVES[k].from <= d && k !== last), kind = pool[Math.random() * pool.length | 0]; last = kind;
+      g.setGoal(`第 ${d} 段 · 第 ${w}/${nW} 波：${WAVES[kind].zh}`); g.setBanner(`来袭：${WAVES[kind].zh}`);
+      yield* WAVES[kind].run(g, d);
+      yield clear(); yield wait(1.6);
+    }
+    const b = d % 7 === 0 ? 'vesper' : bosses.shift(); if (!bosses.length) bosses = shuffle(Object.keys(BOSS_ZH).slice(0, 6));
+    g.say(Z, '', `前面有个大的：${BOSS_ZH[b]}。${d > 1 ? '比上回那个壳厚。' : '照老办法打。'}`);
+    yield wait(2);
+    g.setGoal(`第 ${d} 段 · ${FREE_GOAL[b]}`);
+    g.world.spawnBoss(b);
+    if (d >= 2 && b !== 'vesper') g.world.auto = { every: Math.max(4.5, 12 - d * 0.7), speed: 10, shield: d >= 5 ? rsh : null };   // escorts: this is what the point-defence gun is for
+    yield until(() => !g.world.ents.some((e) => e.kind === 'boss'));
+    g.world.auto = null; run.bosses++;
+    yield wait(2.4); g.world.ents = g.world.ents.filter((e) => e.kind === 'boss'); g.world.lasers.length = 0;
+    g.hull = Math.min(100, g.hull + 35); g.prop = 100;
+    g.say(L, '', `第 ${d} 段打完。船体补到 ${Math.round(g.hull)}，推进剂加满。`);
+    yield wait(2.2);
+    yield* loot(g);
+  }
+};
 const FREE_GOAL = { alice: '镜头打开时开火 · 快门前转开机头', betty: '数拍子：红 → 绿 → 蓝，同色才打得穿', cora: '调波形关掉无人机 → 母星露出来就打', doris: '看镜面颜色切相位 → 光穿过去后打镜面',
   elsie: '三个里只有一个是真的 · 看炮弹从哪来', faye: '她醒着：先清雷 · 她打盹：打', vesper: 'VESPER：六招轮一遍 · 看她头顶写的是哪一招' };
 
-export const LAST_STAGE = 9, FREE_STAGE = 10;
+export const LAST_STAGE = 9, FREE_STAGE = 10, RUN_STAGE = 11;
 
 export class CampaignManager {
   constructor(g) { this.g = g; this.stage = 0; this.gen = null; this.cond = null; }
@@ -469,6 +523,8 @@ export class CampaignManager {
     const g = this.g;
     this.stage = n;
     if (g.board) { const dp = g.dateParts(); g.board.date = n >= 9 ? `${dp[0]}/${dp[1]}/2091` : dp.join('/'); g.board.shift = `第 ${(4111 + n).toLocaleString('en').replace(',', ' ')} 班`; }   // one watch a day
+    if (n === RUN_STAGE) { g.gear.startRun(); g.run = { depth: 0, bosses: 0, spdK: 1, dmgK: 1 }; } else { if (g.run) g.gear.endRun(); g.run = null; }
+    g.bossK = 1; g.gear.resetTimers();
     if (carry) g.resupply(); else g.resetShip();
     g.world.reset();
     if (!carry || g.scenery.stage !== n) g.scenery.reset(n);
@@ -478,7 +534,7 @@ export class CampaignManager {
     g.zarya.base = 'CALM'; g.zarya.force = null; g.zarya.mat = 1;
     g.dockCam = false; g.mode = 'play'; g.stageCard = null; g.goal = '';
     g.audio.setMood(n >= 9 ? 'peace' : 'war');
-    if (n === FREE_STAGE) g.audio.setMood('war');
+    if (n >= FREE_STAGE) g.audio.setMood('war');
     this.gen = STAGES[n](g); this.cond = null;
   }
 

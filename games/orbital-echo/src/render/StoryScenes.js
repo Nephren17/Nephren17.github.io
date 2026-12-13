@@ -93,6 +93,12 @@ export function drawTitle(c, t, g) {
     c.fillStyle = 'rgba(11,7,6,0.85)'; c.fillRect(r.x, r.y, r.w, r.h); c.strokeStyle = AM; c.lineWidth = 3; c.strokeRect(r.x, r.y, r.w, r.h);
     T(c, '自由值班 · 按 F 或点这里', r.x + r.w / 2, r.y + 43, 30, AM, 'center', FONT.gost, '700');
   }
+  if (g) { // the expedition: an endless run with equipment, open from the start
+    const r = g.runRect = { x: W - 520, y: 196, w: 460, h: 64 }; let best = 0; try { best = Number(localStorage.getItem('orbital-echo-run')) || 0; } catch (e) { /* none */ }
+    c.fillStyle = 'rgba(11,7,6,0.85)'; c.fillRect(r.x, r.y, r.w, r.h); c.strokeStyle = CR; c.lineWidth = 3; c.strokeRect(r.x, r.y, r.w, r.h);
+    T(c, '远征 · 按 G 或点这里', r.x + r.w / 2, r.y + 43, 30, CR, 'center', FONT.gost, '700');
+    T(c, best ? `捡装备、改装、一命打到底　·　最远第 ${best} 段` : '捡装备、改装、一命打到底', r.x + r.w, r.y + 92, 20, 'rgba(233,220,192,0.6)', 'right', FONT.gost, '500');
+  }
   T(c, '你是这艘船上的导航智能体。操作在第一班里会教。', 66, 962, 22, 'rgba(233,220,192,0.7)', 'left', FONT.gost, '500');
   stripes(c, 0, H - 96, W, 40, -t * 60, RD);
   c.textAlign = 'left';

@@ -6,7 +6,8 @@ import { CutsceneDirector } from './render/CutsceneDirector.js';
 import { drawCockpit } from './render/Cockpit.js';
 import { drawTitle, drawPointer } from './render/StoryScenes.js';
 import { PostPunkSynth } from './audio/PostPunkSynth.js';
-import { CampaignManager, LAST_STAGE, FREE_STAGE } from './game/CampaignManager.js';
+import { CampaignManager, LAST_STAGE, FREE_STAGE, RUN_STAGE } from './game/CampaignManager.js';
+import { Loadout } from './game/Loadout.js';
 import { World } from './game/World.js';
 import { Scenery } from './game/Scenery.js';
 
@@ -47,6 +48,7 @@ g.DIFFS = [
 ];
 g.setDiff = (i) => { g.diffI = Math.max(0, Math.min(2, i)); g.diff = g.DIFFS[g.diffI]; try { localStorage.setItem('orbital-echo-diff', String(g.diffI)); } catch (e) { /* storage unavailable */ } };
 { let d0 = 1; try { const v = Number(localStorage.getItem('orbital-echo-diff')); if (v === 0 || v === 2) d0 = v; } catch (e) { /* default */ } g.diffI = d0; g.diff = g.DIFFS[d0]; }
+g.gear = new Loadout(g);
 g.world = new World(g);
 g.scenery = new Scenery(g); g.scenery.reset(1);
 g.director = new CutsceneDirector(g);
@@ -92,11 +94,12 @@ g.blastNear = (p, P) => {
   if (kick > 0.08) g.tear(0.15);
   g.audio.explosion(Math.min(1, 0.3 + kick));
 };
-g.hullHit = (dmg, p, strength) => { g.hull -= dmg * g.diff.dmg; g.hullT = g.time; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
+g.hullHit = (dmg, p, strength) => { g.gear.onHit(); g.hull -= dmg * g.diff.dmg * g.gear.st.armorK * (g.run ? g.run.dmgK : 1); g.hullT = g.time; g.alertT = 1.6; g.blastNear(p, strength); g.audio.alarm(); };
 g.mismatch = (shield) => { if (g.mmT > 0) return; g.mmT = 0.6; g.audio.tick(); g.setBanner((g.phaseHints || [0, 0, 0])[shield] < 2 ? `相位不对 —— 先按 ${shield + 1}` : '相位不对'); };
 g.die = (why) => {
   if (g.mode !== 'play') return;
   g.mode = 'dead'; g.audio.explosion(1); g.audio.rcs(0); g.tear(0.6); g.shake = 1; g.flash = 1; g.zarya.force = 'STATIC_GLITCH';
+  if (g.run) { const r = g.run; let best = 0; try { best = Number(localStorage.getItem('orbital-echo-run')) || 0; } catch (e) { /* none */ } r.best = Math.max(best, r.depth); try { localStorage.setItem('orbital-echo-run', String(r.best)); } catch (e) { /* storage unavailable */ } r.over = true; }
   g.dead = {
     breakup: { ru: 'СТРУКТУРНОЕ РАЗРУШЕНИЕ', en: 'STRUCTURAL BREAK-UP — ANGULAR RATE EXCEEDED 200°/s', zh: '船体解体 —— 自旋超过了 200°/s' },
     reentry: { ru: 'ВХОД В АТМОСФЕРУ', en: 'ORBIT DECAYED — BURN-UP ON RE-ENTRY', zh: '轨道衰减 —— 再入大气层烧毁' },
@@ -146,8 +149,9 @@ function sim(dt) {
   let sx = 0, sy = 0;
   if (k.Space) { sx = ty; sy = tx; tx = ty = 0; }
   const sv = g.sv, ain = sx || sy;
-  sv[0] += (sx * STRAFE_V - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
-  sv[1] += (sy * STRAFE_V - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
+  const SV = STRAFE_V * g.gear.st.strafeK;
+  sv[0] += (sx * SV - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
+  sv[1] += (sy * SV - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
   const vel = quat.rot(b.q, [sv[0], sv[1], 0]);
   // The ship flies where its nose points: turn off the track axis and it really drifts that way.
   const fw = b.forward(), fl = Math.hypot(fw[0], fw[1]), dead = 0.03;
@@ -199,10 +203,11 @@ function sim(dt) {
   else if (Math.abs(g.thr - 0.5) < 0.025) g.thr = 0.5;             // a soft detent at cruise
   if (g.prop <= 0 && g.thr > 0.5) g.thr = 0.5;
   g.spd += (thrSpd(g.thr) - g.spd) * Math.min(1, dt * 0.9);
-  g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * dt);
+  g.prop = Math.max(0, g.prop - (use * 0.5 + Math.max(0, g.spd - 1) * 0.62) * g.gear.st.propK * dt);
   b.updateOrbit(dt, b.pointingErrorDeg([0, 0, 1]) < 55 && b.rateDeg < 70, (g.spd - 1) * (g.spd < 1 ? 2.6 : 3));
-  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * (g.lowPower ? 1.3 : 1)));   // the laser capacitor takes about 1.3 s to refill
+  { const was = g.charge < 1; g.charge = Math.min(1, g.charge + dt / (1.3 * g.diff.charge * g.gear.st.chargeK * (g.lowPower ? 1.3 : 1)));   // the laser capacitor takes about 1.3 s to refill
     if (was && g.charge >= 1) { g.readyT = g.time; g.audio.ready(); } }
+  g.gear.update(dt);
   g.world.update(dt);
   // history for the oscilloscope
   const hs = g.hist; hs.wx[hs.i] = b.w[0] * DEG; hs.wy[hs.i] = b.w[1] * DEG; hs.wz[hs.i] = b.w[2] * DEG; hs.tau[hs.i] = b.extSpike; hs.i = (hs.i + 1) % hs.n;
@@ -218,8 +223,8 @@ function start(free) {
   if (g.mode !== 'title') return;
   overlay.classList.add('hidden');
   g.audio.start();
-  const st = free === true ? FREE_STAGE : Number(params.get('stage'));
-  if (st >= 1 && st <= FREE_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
+  const st = free === true ? FREE_STAGE : free === 'run' ? RUN_STAGE : Number(params.get('stage'));
+  if (st >= 1 && st <= RUN_STAGE) { g.crt.power = [1, 1]; g.nixie.fill(1); g.zarya.mat = 1; g.audio.hum(1); g.campaign.startStage(st); }
   else { g.mode = 'boot'; g.director.play('boot', {}, () => g.campaign.startStage(1)); }
 }
 // Debug shortcuts. N: next stage (from the title: power on; in the last stage: play the ending).
@@ -229,7 +234,8 @@ g.dateParts = () => { const d = new Date(1991, 8, 19 + Math.max(0, (g.campaign ?
 if (new URLSearchParams(location.search).has('dbg')) window.__g  = g;   // ?dbg: expose the state for testing
 function debugNext(stepOnly) {
   if (g.mode === 'title' || g.mode === 'end' || g.director.name === 'credits' && g.director.active) return;     // the title is where the difficulty is chosen: no shortcut past it
-  if (g.campaign.stage >= FREE_STAGE && !stepOnly) return;                                                    // the free watch has no next stage
+  if (g.campaign.stage >= FREE_STAGE && !stepOnly) return;
+  if (g.director.active && g.director.sc.noDebug) return;                                                    // choosing equipment is a decision too                                                    // the free watch has no next stage
   // A decision is never skipped. With a vote on screen both keys do nothing; and until this stage's
   // vote has been cast, N only steps forward like B (which stops at the vote) instead of leaving the stage.
   const sc0 = g.director.active && g.director.sc;
@@ -255,6 +261,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') { g.setDiff(g.diffI - 1); g.audio.tick(); return; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') { g.setDiff(g.diffI + 1); g.audio.tick(); return; }
     if (e.code === 'KeyF' && g.cleared) return start(true);
+    if (e.code === 'KeyG') return start('run');
     if (e.code === 'Enter' || e.code === 'Space') return start();
   }
   if (e.code === 'KeyP' && !e.repeat && g.mode !== 'title' && g.mode !== 'end') {   // P: pause / resume (the menu holds the sound settings)
@@ -273,6 +280,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat) debugNext(false);   // debug: jump to the next stage
   if (e.code === 'KeyB' && !e.repeat) debugNext(true);    // debug: skip the current step of this stage
   if (e.code === 'KeyR') restart();
+  if ((e.code === 'KeyF' || e.code === 'KeyG') && !e.repeat && canAct()) g.gear.use(e.code === 'KeyF' ? 0 : 1);
   if (e.ctrlKey || e.code.startsWith('Control')) e.preventDefault();          // CTRL is a game key here: no browser shortcuts (where the browser lets us)
   if (e.code === 'KeyX' || e.code === 'ArrowUp') nudgeThr(0.1);                 // also: X / up-arrow and Z / down-arrow step the throttle by 10%
   if (e.code === 'KeyZ' || e.code === 'ArrowDown') nudgeThr(-0.1);
@@ -294,14 +302,17 @@ addEventListener('mousedown', (e) => {
     const px = g.mx / W * 2 - 1, py = g.my / H * 2 - 1, f = (1 + 0.07 * (px * px + py * py)) / 1.07, x = (px * f * 0.5 + 0.5) * W, y = (py * f * 0.5 + 0.5) * H;
     for (const r of g.titleRects || []) if (x >= r.x - 6 && x <= r.x + r.w + 6 && y >= r.y - 6 && y <= r.y + r.h + 6) { g.setDiff(r.i); return; }
     { const r = g.cleared && g.freeRect; if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return start(true); }
+    { const r = g.runRect; if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return start('run'); }
     return start();
   }
+  if (g.director.active && g.director.sc.mouse) { g.director.sc.mouse(e.button, true); return; }
   if (g.director.active && g.director.sc.vn) { if (e.button === 0) { if (g.director.sc.press) g.director.sc.press(); else g.director.advance(true); } return; }
   if (!canAct() || !inMain()) return;
   if (e.button === 0) g.world.fire(g.mx, g.my);
   else if (e.button === 2) g.drag = { x0: g.mx, y0: g.my };
 });
 addEventListener('mouseup', (e) => {
+  if (g.director.active && g.director.sc.mouse && !g.paused) { g.director.sc.mouse(e.button, false); return; }
   if (e.button === 0 && g.director.active && g.director.sc.release && !g.paused) g.director.sc.release();
   if (e.button !== 2 || !g.drag) return;
   g.drag = null;

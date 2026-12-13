@@ -6,6 +6,7 @@ import { drawAvatar } from './AvatarRenderer.js';
 import { drawLand, rawRings } from './EarthMap.js';
 import { EarthGL } from './EarthGL.js';
 import { drawHull, JET_POS } from './HullCam.js';
+import { drawGearHud } from './Refit.js';
 import { N_ORB, TIME_K } from '../physics/RigidBody6DOF.js';
 
 const DEG = 180 / Math.PI;
@@ -384,9 +385,11 @@ function drawMain(c, g) {
     c.fillStyle = 'rgba(0,0,0,0.72)'; c.fillRect(r.x, r.y, r.w, r.h);
     c.fillStyle = th.hot; c.font = `700 70px ${FONT.gost}`; c.fillText(g.dead.ru, cx, cy - 30);
     c.fillStyle = th.fg; c.font = `600 30px ${FONT.gost}`; c.fillText(g.dead.zh || g.dead.en, cx, cy + 24);
-    if (blink) { c.font = `600 24px ${FONT.gost}`; c.fillText('按 R 重新开始这一关', cx, cy + 96); }
+    if (g.run) { c.fillStyle = th.fg; c.font = `600 28px ${FONT.gost}`; c.fillText(`远征止于第 ${g.run.depth} 段 · 击破 ${g.run.bosses} 个 · 最远第 ${g.run.best || g.run.depth} 段`, cx, cy + 64); }
+    if (blink) { c.font = `600 24px ${FONT.gost}`; c.fillText(g.run ? '按 R 重新出发（装备清零）' : '按 R 重新开始这一关', cx, cy + 108); }
   }
   c.textAlign = 'left';
+  if (g.mode === 'play') drawGearHud(c, g, r);
   // reticle
   if (g.mx > r.x && g.mx < r.x + r.w && g.my > r.y && g.my < r.y + r.h) {
     const col = PHASE[g.phase].col; c.strokeStyle = col; c.lineWidth = 2;
@@ -427,7 +430,7 @@ function drawCam(c, g, side) {
   if (g.strafe[0] && Math.sign(g.strafe[0]) === -side) jets.push({ pos: jp, dir: [side, 0.1, 0], len: 2.6 * fl });   // push away from this side
   if (g.strafe[1]) jets.push({ pos: jp, dir: [0, -Math.sign(g.strafe[1]), 0], len: 2.2 * fl });
   if (g.rcs[2]) jets.push({ pos: jp, dir: [side * 0.5, 0.7, 0.3], len: 1.5 * fl });                                 // wheel unloading burst
-  drawHull(c, r, side, (v) => quat.rotInv(Q, v), F_CAM, quat.rotInv(g.body.q, g.sun), jets);
+  drawHull(c, r, side, (v) => quat.rotInv(Q, v), F_CAM, quat.rotInv(g.body.q, g.sun), jets, g.gear);
   if (g.flash > 0.01) { c.fillStyle = `rgba(255,240,220,${Math.min(0.8, g.flash)})`; c.fillRect(r.x, r.y, r.w, r.h); }
   staticNoise(c, r, 0.25 + g.shake);
   c.fillStyle = th.fg; c.font = `13px ${FONT.mono}`;

@@ -5,6 +5,7 @@
 // array mast on each side, and the big sun-tracking solar wing — two columns of panels on a centre
 // spar, tilted toward the sun — plus a radiator, the thruster quad next to each camera, and a dish.
 // Faces are flat-shaded from the sun direction and painted far-to-near. The port wing has holes.
+import { SLOTS, MODS } from '../game/Loadout.js';
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -43,9 +44,27 @@ function buildModel() {
     quad([tx, 0.5, 4.7], [tx + sd * 0.5, 0.5, 4.7], [tx + sd * 0.5, 0.5, 5.3], [tx, 0.5, 5.3], [70, 72, 74], { two: true });
     quad([tx, 0.16, 4.7], [tx + sd * 0.5, 0.16, 4.7], [tx + sd * 0.5, 0.5, 4.7], [tx, 0.5, 4.7], [92, 94, 96], { two: true });
   }
+  // end caps, so the hull is a closed can from any angle
+  for (const z of [-4, 9]) for (let i = 0; i < 16; i++) { const a0 = i / 16 * 6.2832, a1 = (i + 1) / 16 * 6.2832; quad([0, 0, z], [Math.cos(a0) * HULL_R, Math.sin(a0) * HULL_R, z], [Math.cos(a1) * HULL_R, Math.sin(a1) * HULL_R, z], [Math.cos(a1) * HULL_R, Math.sin(a1) * HULL_R, z], [176, 174, 168], { two: true, flat: true }); }
   return q;
 }
-const MODEL = buildModel();
+const BASE = buildModel();
+// a module is a handful of boxes in its hardpoint's frame (side, out, forward)
+function boxQuads(q, sl, b, lvl) {
+  const [a, o, f, ha, ho, hf, col] = b, F = [0, 0, 1], k = 1.7 * (1 + 0.12 * (lvl - 1));
+  const P = (x, y, z) => add(add(add(sl.p, mul(sl.side, (a + x * ha) * k)), mul(sl.out, (o + y * ho) * k)), mul(F, (f + z * hf) * k));
+  const fc = [[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], [[1, -1, -1], [1, -1, 1], [1, 1, 1], [1, 1, -1]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]];
+  for (const c4 of fc) q.push({ p: c4.map((v) => P(...v)), col, two: true, flat: true, mod: true });
+}
+let cache = { rev: -1, m: BASE };
+export function shipModel(gear) {
+  if (!gear) return BASE;
+  if (cache.rev === gear.rev && cache.g === gear) return cache.m;
+  const q = BASE.slice();
+  gear.cur.slots.forEach((id, i) => { if (id) for (const b of MODS[id].shape) boxQuads(q, SLOTS[i], b, gear.level(id)); });
+  cache = { rev: gear.rev, g: gear, m: q };
+  return q;
+}
 // where the jets are (body axes) and which way each one blows, per side
 export const JET_POS = { '-1': [-5.0, 0.45, 5.0], '1': [5.0, 0.45, 5.0] };
 
@@ -54,9 +73,17 @@ export const CAM_POS = { '-1': [-1.9, 1.15, 1.0], '1': [1.9, 1.15, 1.0] };
 
 // Draw the ship as seen by a hull camera.
 //   camRot(v): body vector -> camera axes     sunB: sun direction in body axes     jets: [{pos, dir, len}] to draw
-export function drawHull(c, r, side, camRot, F, sunB, jets) {
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, cp = CAM_POS[side], NEAR = 0.35, out = [];
-  for (const f of MODEL) {
+export function drawHull(c, r, side, camRot, F, sunB, jets, gear) {
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, cp = CAM_POS[side], NEAR = 0.35;
+  paintModel(c, shipModel(gear), cp, camRot, F, cx, cy, sunB, NEAR);
+  const P = (p) => [cx + F * p[0] / p[2], cy - F * p[1] / p[2]];
+  drawJets(c, jets, cp, camRot, F, P, NEAR);
+}
+// The whole ship from any camera (the refit bay uses this): cp = camera position, camRot = body -> camera axes.
+export function drawShip(c, cx, cy, F, cp, camRot, sunB, gear) { paintModel(c, shipModel(gear), cp, camRot, F, cx, cy, sunB, 0.5); }
+function paintModel(c, model, cp, camRot, F, cx, cy, sunB, NEAR) {
+  const out = [];
+  for (const f of model) {
     const pc = f.p.map((p) => camRot(sub(p, cp)));
     let zmin = 1e9, zsum = 0; for (const p of pc) { zmin = Math.min(zmin, p[2]); zsum += p[2]; }
     if (zmin < NEAR) continue;                                           // crosses the lens: skip (cheap near clip)
@@ -87,6 +114,8 @@ export function drawHull(c, r, side, camRot, F, sunB, jets) {
       c.stroke();
     }
   }
+}
+function drawJets(c, jets, cp, camRot, F, P, NEAR) {
   // thruster plumes: only when a jet is actually firing
   for (const j of jets || []) {
     const a = camRot(sub(j.pos, cp)), b = camRot(sub(add(j.pos, mul(j.dir, j.len)), cp));
