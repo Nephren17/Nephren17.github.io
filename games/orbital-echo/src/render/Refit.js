@@ -5,6 +5,7 @@ import { SLOTS, MODS, CLS, COST_ZH } from '../game/Loadout.js';
 import { drawShip, drawModule } from './HullCam.js';
 import { RECT, F_MAIN } from '../config.js';
 import { RECAP, CLUES, HOOK } from '../game/story/recap.js';
+import { EVENT_ZH, WAVE_ZH } from '../game/CampaignManager.js';
 
 const K = '#0b0706', CR = '#e9dcc0', RD = '#d8321c', AM = '#ffc878', IMP = FONT.imp, DIM = 'rgba(233,220,192,0.55)';
 const S = (t, fn) => ({ t, fn, sfx: true });
@@ -410,7 +411,7 @@ export function stripScene(g, p = {}) {
   const bays = [...mods.map((id) => ({ k: 'mod', id })), ...infra.map((k) => ({ k })), { k: 'charge' }, { k: 'charge' }].map((b) => ({ ...b, open: false, known: false })), N = bays.length;
   for (let i = N - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [bays[i], bays[j]] = [bays[j], bays[i]]; }
   const info = (b) => (b.k === 'mod' ? { zh: MODS[b.id].zh, fx: (gear.level(b.id) ? '升一级' : '新装备') + (MODS[b.id].fu ? ' · 缴获' : ''), col: MODS[b.id].col, plate: MODS[b.id].plate, how: MODS[b.id].how, say: MODS[b.id].say } : BAY[b.k]);
-  let now = 0, sel = 0, found = [], over = null, overT = 0, scans = 1 + Math.min(3, g.scrap || 0), hint = null, right = 0, wrong = 0, got = [], rects = [], said = '', last = null, lostN = 0;
+  let now = 0, sel = 0, found = [], over = null, overT = 0, scans = 1 + Math.min(3, g.scrap || 0) + gear.eff('scope'), hint = null, right = 0, wrong = 0, got = [], rects = [], said = '', last = null, lostN = 0;
   g.scrap = 0; g.haul = null;
   const closed = () => bays.filter((b) => !b.open), score = (i) => { if (hint && hint.i === i && !hint.done) { hint.done = true; (hint.safe === (bays[i].k !== 'charge') ? right++ : wrong++); } };
   function newHint() {
@@ -490,5 +491,48 @@ export function stripScene(g, p = {}) {
     },
   };
   sc.end = () => { if (!over) bank(); };
+  return sc;
+}
+
+// ---- the expedition: two ways onward. Each card says what will come at us on that road and what the detour is worth ----
+export function routeScene(g, p = {}) {
+  const opts = p.opts || []; let now = 0, i = 0, rects = [], took = -1;
+  const go = () => { if (took >= 0 || now < 0.4) return; took = now; g.routePick = i; g.audio.relay(true); };
+  const sc = {
+    dur: 1e9, fullUntil: 1e9, vn: true, noSkip: true, events: [S(0, () => g.audio.relay(true))],
+    update(t) { now = t; if (took >= 0 && t - took > 0.6) sc.dur = t; },
+    key(code) {
+      if (took >= 0) return true;
+      if (code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD') { i = 1 - i; g.audio.tick(); return true; }
+      if (code === 'Enter' || code === 'Space') { go(); return true; }
+      return code === 'Escape';
+    },
+    advance(click) { if (!click) return; const [x, y] = bend(g); for (const r of rects) if (inR(r, x, y)) { i = r.i; go(); return; } },
+    draw(c, t) {
+      full(c); stripes(c, 0, 40, W, 24, t * 40, RD);
+      T(c, 'МАРШРУТ', 60, 136, 76, CR, 'left', IMP, '400'); T(c, `第 ${p.d} 段航程 · 两条路，走哪条你定`, 520, 126, 36, AM);
+      T(c, `船体 ${Math.round(g.hull)}　　算力 ${g.gear.st.cpu}/${g.gear.st.cpuMax}　　能源 ${g.gear.st.pw}/${g.gear.st.pwMax}`, W - 60, 126, 24, DIM, 'right');
+      rects = []; const [mx, my] = bend(g), hov = g.time - (g.mseen || -9) < 0.15;
+      opts.forEach((o, n) => {
+        const r = { i: n, x: 110 + n * 870, y: 210, w: 830, h: 690 }; rects.push(r);
+        if (took < 0 && hov && inR(r, mx, my) && i !== n) { i = n; g.audio.tick(); }
+        const on = i === n; c.globalAlpha = took >= 0 && !on ? 0.25 : 1;
+        c.fillStyle = on ? 'rgba(255,200,120,0.14)' : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h); c.strokeStyle = on ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 6 : 2; c.strokeRect(r.x, r.y, r.w, r.h);
+        T(c, n ? '右舷航线' : '左舷航线', r.x + 36, r.y + 76, 54, on ? '#ffffff' : CR, 'left', FONT.gost, '700');
+        { const y0 = r.y + 150, x0 = r.x + 60, x1 = r.x + r.w - 60, st = [...o.waves.map((k) => WAVE_ZH[k]), EVENT_ZH[o.ev], '大目标'];        // the road, drawn as stops on a line
+          c.strokeStyle = 'rgba(233,220,192,0.4)'; c.lineWidth = 3; c.setLineDash([10, 10]); c.lineDashOffset = -t * (on ? 30 : 0); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.stroke(); c.setLineDash([]);
+          st.forEach((name, k) => { const x = x0 + (x1 - x0) * k / (st.length - 1), ev = k === st.length - 2, boss = k === st.length - 1; c.fillStyle = boss ? RD : ev ? '#9fd8ff' : AM; c.beginPath(); c.arc(x, y0, boss ? 18 : 12, 0, 7); c.fill(); }); }
+        T(c, '来袭', r.x + 36, r.y + 236, 26, AM, 'left', FONT.gost, '700');
+        o.waves.forEach((k, q) => T(c, `第 ${q + 1} 波　${WAVE_ZH[k]}`, r.x + 36, r.y + 282 + q * 44, 32, CR));
+        const y2 = r.y + 300 + Math.max(4, o.waves.length) * 44;
+        T(c, '路上', r.x + 36, y2, 26, '#9fd8ff', 'left', FONT.gost, '700'); T(c, EVENT_ZH[o.ev], r.x + 36, y2 + 46, 38, '#ffffff', 'left', FONT.gost, '700');
+        T(c, '这条路', r.x + 36, y2 + 116, 26, '#5dff7a', 'left', FONT.gost, '700'); T(c, o.perk.zh, r.x + 36, y2 + 160, 30, o.perk.k === 'none' ? DIM : '#5dff7a');
+        c.globalAlpha = 1;
+      });
+      T(c, '← → 选择　　回车或点击出发　　尽头都有一个大目标，打完拆残骸', W / 2, 960, 26, 'rgba(233,220,192,0.7)', 'center');
+      stripes(c, 0, H - 44, W, 24, -t * 40, RD); c.textAlign = 'left'; c.restore();
+    },
+  };
+  sc.end = () => { if (took < 0) g.routePick = i; };
   return sc;
 }

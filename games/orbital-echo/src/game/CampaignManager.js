@@ -165,6 +165,34 @@ const EVENTS = {
     b.on = false; w.rads.length = 0;
     g.setBanner('出辐射带了');
   } },
+  // a salute: the ground fires its holiday rounds straight up, one flower at a time. Nobody is aiming at us; it is still artillery
+  salute: { zh: '礼炮', goal: '地面在放礼炮：花一朵一朵从下面开上来 · 钻花心，或者找缺口', *run(g, k) {
+    const w = g.world, pace = 1 / Math.max(0.8, rk(g)), n = Math.round((5 + 2 * k) * Math.max(1, Math.pow(rk(g), 0.5)));
+    for (let s = 0; s < n; s++) {
+      const from = [rr(-22, 22), -30 - rr(0, 8), 62], c = [rr(-5, 5), rr(-3, 3)], fig = s % 3; g.audio.launch();
+      if (fig === 0) { const gap = Math.random() * 16 | 0, r = 8 + 2 * k; g.setBanner('礼花 · 圆环 —— 找缺口'); for (let i = 0; i < 16; i++) if (i !== gap && i !== (gap + 1) % 16) { const a = i / 16 * 6.283; w.spawnBolt('orb', from, [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r], { speed: 11 }); } }
+      else if (fig === 1) { const a0 = rr(0, 6.28); g.setBanner('礼花 · 菊 —— 待在两条花瓣之间'); for (let j = 0; j < 4 + k; j++) for (let q = 1; q <= 4; q++) w.later(q * 0.14, () => { const a = a0 + j / (4 + k) * 6.283; w.spawnBolt('orb', from, [c[0] + Math.cos(a) * q * 3.6, c[1] + Math.sin(a) * q * 3.6], { speed: 11 }); }); }
+      else { const gap = (Math.random() * 7 | 0) - 3; g.setBanner('礼花 · 垂柳 —— 两排之间有一道缝'); for (let i = -6; i <= 6; i++) { if (i === gap || i === gap + 1) continue; w.spawnBolt('orb', from, [i * 4.4, 5], { speed: 11 }); w.later(0.5, () => w.spawnBolt('orb', from, [i * 4.4 + 2.2, -5], { speed: 11 })); } }
+      if (k >= 2 && s % 2) w.later(1.2, () => w.spawnLaser(rsh()));                                     // a coloured illumination round
+      if (k >= 3) for (let j = 0; j < 3; j++) w.later(1.6 + j * 0.2, () => w.spawnWarhead({ speed: 14, micro: true }));
+      yield wait(Math.max(2.6, 4.3 - 0.4 * k) * pace);
+    }
+  } },
+  // the graveyard orbit: retired satellites parked a layer up, too big to shoot, somebody's mine strings among them —
+  // and one of the dead ones is still broadcasting
+  graveyard: { zh: '坟场轨道', goal: '坟场轨道：死卫星打不碎，绕开 · 雷串打亮红灯的那颗 · 有一颗还在广播：按住右键调波形收下来', *run(g, k) {
+    const w = g.world, n = Math.round((8 + 3 * k) * rk(g));
+    for (let i = 0; i < n; i++) { w.spawnJunk(true); if (i % 2) w.spawnJunk(false); if (i % 4 === 3) w.spawnChain(3 + k, { speed: 6.5 }); yield wait(Math.max(0.8, 1.5 - 0.15 * k) / Math.max(0.8, rk(g))); }
+    g.setBanner('有一颗还在广播 —— 按住右键调波形');
+    w.auto = { every: Math.max(2.6, 4.2 - 0.5 * k), speed: 10 }; yield* tune(g, 1 + k); w.auto = null;
+  } },
+  // the Earth's shadow: no sun on the wings, so the capacitor refills slowly, and what comes out of the dark is heavy
+  shadow: { zh: '地影', goal: '进地影了：太阳翼没电，电容充得慢 —— 省着打，能躲的就躲', *run(g, k) {
+    const w = g.world, was = g.lowPower, n = Math.round((10 + 4 * k) * rk(g)); g.lowPower = true;
+    g.setBanner('进地影 —— 电容充得慢');
+    for (let i = 0; i < n; i++) { if (i % 3 === 0) w.spawnWarhead({ speed: 9, heavy: true }); else if (i % 3 === 1) w.spawnJunk(Math.random() < 0.5); else w.spawnWarhead({ speed: 11 }); if (k >= 2 && i % 5 === 4) w.spawnChain(3, { speed: 6.5 }); yield wait(Math.max(0.9, 1.7 - 0.15 * k) / Math.max(0.8, rk(g))); }
+    yield clear(); g.lowPower = was; g.setBanner('出地影 —— 充电恢复');
+  } },
   // a re-measurement: hold the waveform on one carrier after another while stray rounds keep coming
   relay: { zh: '对时', goal: '按住右键调波形', *run(g, k) {
     g.world.auto = { every: Math.max(2.4, 4 - 0.5 * k), speed: 10 };
@@ -362,6 +390,7 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-02 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e2g', 'salute', 1);
     yield* storyEvent(g, 'e2', 'rocks', 1);
     yield vn(T,
       ...mix(S2.C, { 0: { board: { title: '那颗星', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [false, '巴纳德星：差 0.29°']] } },
@@ -409,6 +438,7 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-03 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e3g', 'graveyard', 1);
     yield* storyEvent(g, 'e3', 'ground', 1);
     yield vn(T,
       ...mix(S3.C, { 0: { board: { title: '那份通告', tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [false, '第 4 114 次通告：等待回执']] } },
@@ -454,6 +484,7 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-04 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e4n', 'shadow', 1);
     yield* storyEvent(g, 'e4', 'debris', 2);
     yield vn(T,
       ...mix(S4.C, { 0: { board: { title: '对账', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [false, '地面公文 × 敌方通告']] } },
@@ -498,6 +529,7 @@ const STAGES = {
     g.say(SYS, '', 'VESPER-05 核心与飞行记录器已回收');
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
+    yield* storyEvent(g, 'e5s', 'salute', 2);
     yield* storyEvent(g, 'e5', 'rocks', 2);
     yield vn(T,
       ...S5.C,
@@ -562,6 +594,7 @@ const STAGES = {
     yield vn(T, ...S7.A.slice(0, 8));
     g.setStage(T, 'STAGE 7 · THE EVENING STAR · 昏星');
     yield wait(3.4);
+    yield* storyEvent(g, 'e7g', 'graveyard', 2);
     yield* storyEvent(g, 'e7', 'debris', 3);
     yield vn(T, ...S7.A.slice(8));
     g.setGoal('VESPER：前六招轮一遍 · 看她头顶写的是哪一招');
@@ -675,21 +708,30 @@ STAGES[11] = function* (g) {
   yield wait(1.4);
   g.say(L, '', '远征台账已开。一段航程：几波来袭，一个大目标。打完拆装备。');
   yield* loot(g, true);
-  let bosses = shuffle(Object.keys(BOSS_ZH).slice(0, 6)), last = '';
+  let bosses = shuffle(Object.keys(BOSS_ZH).slice(0, 6));
+  const EVK = Object.keys(EVENTS), PERKS = [{ k: 'none', zh: '没有别的说法', w: 0 }, { k: 'hull', zh: '路过一只漂着的备件箱 · 船体 +20', w: 0 }, { k: 'scrap', zh: '沿途残骸多 · 下次拆解多 2 支探针', w: 0 }, { k: 'short', zh: '近道 · 少一波来袭', w: -1 }, { k: 'long', zh: '绕远 · 多一波来袭 · 探针拿满，船体 +10', w: 1 }];
+  // one way onward: which waves, what lies across the track, and what the detour is worth
+  const mkRoute = (d, notEv) => { const nW = d < 3 ? 2 : d < 6 ? 3 : 4, perk = PERKS[Math.random() * PERKS.length | 0], waves = []; let last = '';
+    for (let w = 0; w < Math.max(1, nW + perk.w); w++) { const pool = Object.keys(WAVES).filter((k) => WAVES[k].from <= d && k !== last); last = pool[Math.random() * pool.length | 0]; waves.push(last); }
+    const evs = EVK.filter((k) => k !== notEv); return { waves, ev: evs[Math.random() * evs.length | 0], perk }; };
   for (;;) {
     run.depth++; const d = run.depth;
     run.spdK = Math.min(1.5, 1 + 0.045 * (d - 1)); run.dmgK = 1 + 0.06 * (d - 1); g.bossK = 1 + 0.18 * (d - 1);
     g.setStage(`УЧАСТОК ${d}`, `第 ${d} 段航程`);
     yield wait(3.2); g.stageCard = null;
-    const nW = d < 3 ? 2 : d < 6 ? 3 : 4;
+    let plan;
+    if (d === 1) { plan = mkRoute(1); plan.ev = 'storm'; plan.perk = PERKS[0]; plan.waves.length = 2; }      // the first leg is always the same: two waves and the storm
+    else { const a = mkRoute(d), opts = [a, mkRoute(d, a.ev)]; g.routePick = 0; yield cut('route', { opts, d }); plan = opts[g.routePick | 0];
+      if (plan.perk.k === 'hull') g.hull = Math.min(100, g.hull + 20); if (plan.perk.k === 'scrap') g.scrap = Math.min(3, (g.scrap || 0) + 2); if (plan.perk.k === 'long') { g.scrap = 3; g.hull = Math.min(100, g.hull + 10); } }
+    const nW = plan.waves.length;
     for (let w = 1; w <= nW; w++) {
-      const pool = Object.keys(WAVES).filter((k) => WAVES[k].from <= d && k !== last), kind = pool[Math.random() * pool.length | 0]; last = kind;
+      const kind = plan.waves[w - 1];
       g.setGoal(`第 ${d} 段 · 第 ${w}/${nW} 波：${WAVES[kind].zh}`); g.setBanner(`来袭：${WAVES[kind].zh}`);
       yield* WAVES[kind].run(g, d);
       yield clear(); yield wait(1.6);
     }
     { // something on the way that is not a fight with anybody: every leg, in a fixed order — the storm first
-      const ek = ['storm', 'chain', 'debris', 'ground', 'belt', 'rocks', 'relay'][(d - 1) % 7], E = EVENTS[ek];
+      const ek = plan.ev, E = EVENTS[ek];
       g.setGoal(`第 ${d} 段 · ${E.goal}`); g.setBanner(`前方：${E.zh}`); g.say(L, '', `前方：${E.zh}。`);
       yield wait(2); yield* E.run(g, Math.min(3, 1 + (d >> 2))); yield clear(); yield wait(1.6);
     }
@@ -711,6 +753,7 @@ STAGES[11] = function* (g) {
 const FREE_GOAL = { alice: '镜头打开时开火 · 快门前转开机头', betty: '数拍子：红 → 绿 → 蓝，同色才打得穿', cora: '调波形关掉无人机 → 母星露出来就打', doris: '看镜面颜色切相位 → 光穿过去后打镜面',
   elsie: '三个里只有一个是真的 · 看炮弹从哪来', faye: '她醒着：先清雷 · 她打盹：打', vesper: 'VESPER：六招轮一遍 · 看她头顶写的是哪一招' };
 
+export const EVENT_ZH = Object.fromEntries(Object.keys(EVENTS).map((k) => [k, EVENTS[k].zh])), WAVE_ZH = Object.fromEntries(Object.keys(WAVES).map((k) => [k, WAVES[k].zh]));
 export const LAST_STAGE = 9, FREE_STAGE = 10, RUN_STAGE = 11;
 
 export class CampaignManager {

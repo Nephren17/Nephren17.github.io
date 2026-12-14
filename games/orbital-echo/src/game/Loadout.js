@@ -100,6 +100,16 @@ export const MODS = {
   flens: { zh: '相干阵列', ru: 'РЕШЁТКА', kind: 'weapon', fu: true, fit: FWD, col: '#5ae6ff',
     desc: (l) => `缴获的。打 Boss 的伤害提高 ${[120, 160, 200][l - 1]}%。可每一发之后，充能要多等三分之一。`,
     shape: [['box', 0, 0.2, -0.2, 0.4, 0.2, 0.5, FUT], ['cyl', 0, 0.46, 0.7, 0.42, 0.5, 'f', FUT, 0.5], ['cyl', 0, 0.46, 1.22, 0.5, 0.03, 'f', CYAN], ['cyl', -0.22, 0.46, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0.22, 0.46, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0, 0.68, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0, 0.24, 1.26, 0.1, 0.03, 'f', CYAN]] },
+  // ---- more of the station's own ----
+  sun: { zh: '备用太阳翼', ru: 'БАТАРЕЯ', kind: 'power', fit: SIDE, col: '#5aa0ff',
+    desc: (l) => `能源上限 +${[2, 3, 4][l - 1]}。它自己发电，不占母线。进了地影就是一块板子，什么也不加。`,
+    shape: [['box', 0, 0.15, 0, 0.2, 0.15, 0.4, DARK], ['cyl', 0, 0.7, 0, 0.06, 0.5, 'o', GREY], ['box', 0, 1.3, 0, 0.04, 0.5, 1.5, BLUE], ['box', 0, 1.3, 0, 0.05, 0.52, 0.04, GOLD], ['box', 0, 1.3, 0.75, 0.05, 0.52, 0.03, GOLD], ['box', 0, 1.3, -0.75, 0.05, 0.52, 0.03, GOLD]] },
+  scope: { zh: '探伤仪', ru: 'ДЕФЕКТОСКОП', kind: 'sensor', fit: FWD, col: '#5dff7a',
+    desc: (l) => `拆残骸的时候多 ${l} 支探针：先照一眼舱格里是什么，再决定开不开。打仗的时候它帮不上忙。`,
+    shape: [['box', 0, 0.25, 0, 0.35, 0.25, 0.5, DARK], ['cyl', 0, 0.6, 0.5, 0.2, 0.6, 'f', WHITE, 0.26], ['cyl', 0, 0.6, 1.12, 0.27, 0.04, 'f', GLASS], ['box', 0, 0.62, -0.3, 0.2, 0.12, 0.2, GOLD]] },
+  fskin: { zh: '自愈蒙皮', ru: 'ОБОЛОЧКА', kind: 'hull', fu: true, fit: AFT, col: '#5ae6ff',
+    desc: (l) => `缴获的。船体低于 60 时自己慢慢长回来，每秒 ${[0.5, 0.8, 1.1][l - 1]} 点。60 以上它认为“合格”，不干活。`,
+    shape: [['cyl', 0, 0.12, 0, 0.55, 0.12, 'o', FUT], ['box', 0, 0.5, 0, 0.4, 0.26, 0.4, FUT], ['cyl', 0, 0.9, 0, 0.3, 0.06, 'o', CYAN], ['cyl', 0.3, 0.6, 0.3, 0.06, 0.3, 'o', CYAN], ['cyl', -0.3, 0.6, -0.3, 0.06, 0.3, 'o', CYAN]] },
 };
 // What a module asks of the ship. Everything on board shares one computer and one bus:
 //   cpu — computing. The same computer runs the recogniser that boxes and labels incoming things, the fire-control
@@ -109,14 +119,14 @@ export const MODS = {
 // Nothing stops the player from bolting everything on; the ship just gets slower in the head, or in the gun.
 export const CPU_MAX = 8, PW_MAX = 8;
 const COST = { emp: [1, 3], burst: [1, 2], over: [2, 4], repair: [3, 2], turret: [4, 2], aim: [4, 1], armor: [0, 0], react: [1, 1], twin: [1, 3], lance: [0, 3], prism: [4, 1], cap: [0, 0], tank: [0, 1],
-  boost: [0, 2], core: [0, 1], fgun: [6, 3], fcore: [0, 4], fsail: [1, 4], flens: [2, 5] };
-const CLASS = { emp: 'las', burst: 'hul', over: 'las', repair: 'ai', turret: 'ai', aim: 'ai', armor: 'hul', react: 'hul', twin: 'las', lance: 'las', prism: 'ai', cap: 'hul', tank: 'drv', boost: 'drv', core: 'ai', fgun: 'ai', fcore: 'ai', fsail: 'drv', flens: 'las' };
+  boost: [0, 2], core: [0, 1], fgun: [6, 3], fcore: [0, 4], fsail: [1, 4], flens: [2, 5], sun: [0, 0], scope: [2, 1], fskin: [3, 2] };
+const CLASS = { emp: 'las', burst: 'hul', over: 'las', repair: 'ai', turret: 'ai', aim: 'ai', armor: 'hul', react: 'hul', twin: 'las', lance: 'las', prism: 'ai', cap: 'hul', tank: 'drv', boost: 'drv', core: 'ai', fgun: 'ai', fcore: 'ai', fsail: 'drv', flens: 'las', sun: 'hul', scope: 'ai', fskin: 'ai' };
 // one line the mechanic says the first time a module flies: what you will notice, in plain words
 const TIPS = { emp: '全频段脉冲装好了。按键一下，眼前能炸的全炸。冷却很长，留给最挤的那一刻。', burst: '近防炸环：准星指哪儿炸哪儿，一小片。', over: '相位过载：按下去那几秒激光不用等充能，也不认颜色。吃电最凶的一件。',
   repair: '抢修机器人上岗了。船体掉了再按，满的时候按是浪费。', turret: '点防御炮会自己开火，但只管它朝的那一片。它占的算力不少。', aim: '火控雷达：它朝的那一片里，准星偏一点也算打中。', armor: '附加装甲只挡它朝的那一侧。挨打多的是哪边，就朝哪边。',
   react: '反应装甲：挨了打它自己炸开，把那一侧清掉。', twin: '双联分光镜：一发激光顺带打旁边的小东西。它和主炮用同一个电容。', lance: '穿甲透镜：打大家伙更疼，打小东西没区别。', prism: '自适应棱镜替你对颜色了。算力它吃四格，装之前看看预算条。',
   cap: '副电容：母线上多了几格电，激光也充得快些。', tank: '推进剂罐：油门和平移都省燃料。', boost: '侧推助推器只往一边推。装在左桅，往右躲就快；往左还是老样子。想两边都快，就得装两个。', core: '备份计算机上线，算力上限高了。老机器，慢，但不出岔子。',
-  fgun: '缴获的拦截器。打得是快……可它一直在后台算东西，算力不够它就停。别全指望它。', fcore: '那块缴获的算力芯每隔一阵就要“对时”，对不上就卡三秒。我拔不掉那个程序。', fsail: '缴获的侧帆：推得比咱们的助推器狠，吃电也狠。', flens: '缴获的阵列：打大家伙是真疼，可每一发之后要多等一会儿。' };
+  fgun: '缴获的拦截器。打得是快……可它一直在后台算东西，算力不够它就停。别全指望它。', fcore: '那块缴获的算力芯每隔一阵就要“对时”，对不上就卡三秒。我拔不掉那个程序。', fsail: '缴获的侧帆：推得比咱们的助推器狠，吃电也狠。', flens: '缴获的阵列：打大家伙是真疼，可每一发之后要多等一会儿。', sun: '备用太阳翼展开了，母线宽了几格。记着：进地影它就歇了。', scope: '探伤仪打仗用不上。等下回拆残骸，你会多几支探针。', fskin: '那层缴获的蒙皮只在船体掉到 60 以下才动。它觉得 60 分就算及格。' };
 // Every module carries a nameplate, and Zarya reads it out in the wreck and in the refit bay:
 //   plate — what is stamped on it (where it was made, which batch)     how — the principle, for someone who has never been to space
 //   say   — what Zarya makes of it. The station's own stock is all "batch 91" with an inspector's name; captured kit has two-digit
@@ -140,6 +150,9 @@ const LORE = {
   fgun: ['产地：见清单第 14 行 · 质检：自动', '它不借咱们的脑子，自己带了一个。那个脑子一直在后台算别的事，算力一紧，它先顾自己。', '产地栏写的是“清单第 14 行”。保密代号吧，他们连厂名都不敢印。'],
   fcore: ['出厂 87 · 许可：须联网对时', '指甲盖大的一片，算得比咱们整个机柜都快。可它每隔一阵要找一台“服务器”对表，找不到就停下来等。', '出厂印的是 87。四年前他们就有这个了？情报处又睡着了。'],
   fsail: ['装配：无人线 · 质检员：（空）', '它不喷推进剂，喷的是带电的气体，用电场加速。推得狠，电也吃得狠。', '质检栏是空的。他们的工人大概在罢工。'],
+  sun: ['克拉斯诺达尔 · 批次 91-12 · 质检 妮娜', '一块会发电的板子，晒着太阳就有电。它发的电直接并进母线，所以母线上能多挂几件东西。', '地面每个月都补一块来。库房里摞了一百多块，全是 91 批次。'],
+  scope: ['莫斯科 · 无线电技术所 · 批次 91-04 · 质检 鲍里斯', '一束很细的 X 光，隔着舱门照一眼里头是铁疙瘩还是炸药。看片子要算，所以占一点脑子。', '我就是看这种片子长大的。焊缝好不好，一眼。'],
+  fskin: ['产地：见清单第 31 行 · 用户协议：已默认同意', '一层会自己流动的金属膜，哪儿破了往哪儿流。它有自己的主意：伤得不够重，它不认为该修。', '“已默认同意”。谁同意的？算了，反正贴上了。'],
   flens: ['出厂 89 · 保修至 99 · 保修方：已注销', '许多个小激光器排成一面，步调一致地一起打。合起来很亮，可每打一发都要重新对齐。', '保修方“已注销”。厂子倒了货还在卖，资本主义。'],
 };
 for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; MODS[k].cls = CLASS[k]; MODS[k].tip = TIPS[k]; [MODS[k].plate, MODS[k].how, MODS[k].say] = LORE[k]; }
@@ -160,7 +173,7 @@ export class Loadout {
   save() { if (!this.run) try { localStorage.setItem(KEY, JSON.stringify(this.story)); } catch (e) { /* storage unavailable */ } }
   startRun() { this.run = fresh(); this.resetTimers(); this.recalc(); }
   endRun() { this.run = null; this.resetTimers(); this.recalc(); }
-  resetTimers() { this.cds = {}; this.odT = 0; this.turT = 2; this.reactT = 0; this.ult = { cd: 0, ch: 0, sw: 0, hit: null }; this.fx = []; this.fgT = 2; this.syncT = 25; this.stall = 0; }
+  resetTimers() { this.cds = {}; this.odT = 0; this.turT = 2; this.reactT = 0; this.ult = { cd: 0, ch: 0, sw: 0, hit: null }; this.fx = []; this.fgT = 2; this.syncT = 25; this.stall = 0; this.dark = false; }
 
   level(id) { return this.cur.own[id] || 0; }
   slotOf(id) { return this.cur.slots.indexOf(id); }
@@ -216,7 +229,7 @@ export class Loadout {
     this.actives = this.cur.slots.filter((id) => id && MODS[id].active).slice(0, 2);   // F, G
     // the two budgets
     s.cpu = 0; s.pw = 0; for (const id of this.cur.slots) if (id) { s.cpu += MODS[id].cpu; s.pw += MODS[id].pw; }
-    s.pwMax = PW_MAX + tbl([2, 3, 4], e('cap')) + this.cur.up.pw; s.cpuMax = CPU_MAX + this.cur.up.cpu + tbl([3, 4, 5], e('core')) + tbl([6, 8, 10], e('fcore'));
+    s.pwMax = PW_MAX + tbl([2, 3, 4], e('cap')) + this.cur.up.pw + (this.dark ? 0 : tbl([2, 3, 4], e('sun'))); s.cpuMax = CPU_MAX + this.cur.up.cpu + tbl([3, 4, 5], e('core')) + tbl([6, 8, 10], e('fcore'));
     s.cpuOver = Math.max(0, s.cpu / s.cpuMax - 1); s.pwOver = Math.max(0, s.pw / s.pwMax - 1);
     s.lag = s.lag0 = s.cpuOver > 0 ? 0.25 + 1.1 * s.cpuOver : 0;                      // seconds the recogniser runs behind
     s.pwK = 1 + 0.9 * s.pwOver;                                             // recharge times are multiplied by this
@@ -235,6 +248,8 @@ export class Loadout {
 
   update(dt) {
     const g = this.g, w = g.world, u = this.ult;
+    if (!!g.lowPower !== this.dark) { this.dark = !!g.lowPower; this.recalc(); }                       // the spare wing makes nothing in the Earth's shadow
+    { const l = this.eff('fskin'); if (l && g.mode === 'play' && g.hull > 0 && g.hull < 60) g.hull = Math.min(60, g.hull + dt * [0.5, 0.8, 1.1][Math.min(3, l) - 1]); }
     for (const k of Object.keys(this.cds)) if ((this.cds[k] -= dt) <= 0) { delete this.cds[k]; g.audio.ready(); }
     if (this.odT > 0) { this.odT -= dt; g.charge = 1; }
     this.reactT -= dt;
