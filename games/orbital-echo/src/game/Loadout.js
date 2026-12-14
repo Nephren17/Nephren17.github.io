@@ -22,14 +22,21 @@ export const SLOTS = [
   { id: 'ventral', zh: '腹部', dir: '下方', p: [0, -1.7, 6.4], out: [0, -1, 0], side: [1, 0, 0], face: nrm([0, -0.36, 1]), half: 0.30 },
   { id: 'aftL', zh: '尾舱左', dir: '', p: [-0.9, 1.45, -1.4], out: nrm([-0.5, 1, 0]), side: nrm([1, 0.5, 0]), face: null, half: 0 },
   { id: 'aftR', zh: '尾舱右', dir: '', p: [0.9, 1.45, -1.4], out: nrm([0.5, 1, 0]), side: nrm([1, -0.5, 0]), face: null, half: 0 },
+  // the two below only exist once a captured hull section has been slung under the belly (gear.cur.up.ext)
+  { id: 'extF', zh: '加装段前', dir: '前下', ext: true, p: [0, -4.35, 3.6], out: [0, -1, 0], side: [1, 0, 0], face: nrm([0, -0.2, 1]), half: 0.26 },
+  { id: 'extA', zh: '加装段后', dir: '', ext: true, p: [0, -4.35, 0.2], out: [0, -1, 0], side: [1, 0, 0], face: null, half: 0 },
 ];
-const FWD = ['nose', 'port', 'stbd', 'dorsal', 'ventral'], AFT = ['aftL', 'aftR'];
+const FWD = ['nose', 'port', 'stbd', 'dorsal', 'ventral', 'extF'], AFT = ['aftL', 'aftR', 'extA'], SIDE = ['port', 'stbd', 'dorsal', 'ventral'];
+// Everything bolted on draws power in one of three ways, and the card says which:
+//   ai  智能 — it thinks: it needs computing as well as power        las 激光 — it shares the laser's capacitor
+//   drv 驱动 — it pushes the ship                                    hul 结构 — plates and tanks: no power at all
+export const CLS = { ai: { zh: '智能', col: '#9fd8ff', how: '吃算力，也吃电' }, las: { zh: '激光', col: '#ff6a50', how: '和主炮抢电容' }, drv: { zh: '驱动', col: '#ffc878', how: '推船的，吃电' }, hul: { zh: '结构', col: '#d7dfe2', how: '不耗电' } };
 export const KIND_ZH = { weapon: '武器', sensor: '传感', hull: '结构', power: '动力' };
 
 // shape: parts in the hardpoint's own frame (side a, out o, forward f):
 //   ['box', a, o, f, half-a, half-o, half-f, colour]      ['cyl', a, o, f, radius, half-length, axis 'a'|'o'|'f', colour, end-radius?]
-const GREY = [156, 158, 156], DARK = [64, 66, 72], RED = [204, 62, 40], BLUE = [44, 78, 150], GOLD = [206, 166, 74], WHITE = [228, 228, 222], GLASS = [120, 200, 255], GRN = [110, 210, 150];
-export const GLOWS = [GLASS, GRN];        // parts in these colours are glass: they are drawn lit from inside
+const FUT = [236, 240, 248], CYAN = [90, 230, 255], GREY = [156, 158, 156], DARK = [64, 66, 72], RED = [204, 62, 40], BLUE = [44, 78, 150], GOLD = [206, 166, 74], WHITE = [228, 228, 222], GLASS = [120, 200, 255], GRN = [110, 210, 150];
+export const GLOWS = [GLASS, GRN, CYAN];        // parts in these colours are glass: they are drawn lit from inside
 export const MODS = {
   // ---- active ----
   emp: { zh: '全频段脉冲', ru: 'ЭМИ', kind: 'power', fit: AFT, active: true, cd: [42, 34, 26], col: '#9fd8ff',
@@ -73,6 +80,26 @@ export const MODS = {
   tank: { zh: '推进剂罐', ru: 'БАК', kind: 'power', fit: AFT, col: '#ffc878',
     desc: (l) => `推进剂消耗减少 ${[35, 50, 62][l - 1]}%，平移躲避快 ${[15, 25, 35][l - 1]}%。`,
     shape: [['cyl', 0, 0.55, 0, 0.5, 0.85, 'f', GOLD], ['cyl', 0, 0.55, 1.0, 0.5, 0.16, 'f', GOLD, 0.2], ['cyl', 0, 0.55, -1.0, 0.2, 0.16, 'f', GOLD, 0.5], ['cyl', 0, 0.55, 0.3, 0.53, 0.05, 'f', GREY], ['cyl', 0, 0.55, -0.3, 0.53, 0.05, 'f', GREY], ['cyl', 0, 0.55, -1.26, 0.09, 0.14, 'f', DARK], ['cyl', 0.3, 1.02, 0, 0.04, 0.7, 'f', WHITE], ['cyl', 0, 1.1, 0.55, 0.09, 0.07, 'o', RED], ['box', 0, 0.04, 0, 0.3, 0.04, 0.7, DARK]] },
+  // ---- drive ----
+  boost: { zh: '侧推助推器', ru: 'УСКОРИТЕЛЬ', kind: 'power', fit: SIDE, col: '#ffc878',
+    desc: (l) => `装在哪一侧，就把船往另一侧推：朝那边平移快 ${[45, 65, 85][l - 1]}%。只装一边，往一边就比往另一边快。`,
+    shape: [['box', 0, 0.2, 0, 0.3, 0.2, 0.7, DARK], ['cyl', 0, 0.62, 0, 0.34, 0.75, 'f', GREY], ['cyl', 0, 0.62, -0.95, 0.34, 0.22, 'f', DARK, 0.5], ['cyl', 0, 0.62, 0.85, 0.34, 0.12, 'f', RED, 0.2], ['cyl', 0, 1.05, 0, 0.16, 0.28, 'o', GOLD, 0.3], ['cyl', 0, 0.62, 0.3, 0.37, 0.04, 'f', GOLD], ['cyl', 0, 0.62, -0.4, 0.37, 0.04, 'f', GOLD]] },
+  core: { zh: '备份计算机', ru: 'БЦВМ', kind: 'sensor', fit: AFT, col: '#9fd8ff',
+    desc: (l) => `算力上限 +${[3, 4, 5][l - 1]}。磁芯存储的老机器：不快，但从不死机。`,
+    shape: [['box', 0, 0.5, 0, 0.6, 0.5, 0.6, GREY], ['box', 0, 0.5, 0.62, 0.5, 0.4, 0.02, DARK], ['box', -0.25, 0.72, 0.65, 0.12, 0.08, 0.02, GRN], ['box', 0.2, 0.72, 0.65, 0.16, 0.08, 0.02, GOLD], ['box', 0, 0.34, 0.65, 0.4, 0.05, 0.02, RED], ['cyl', 0.4, 1.12, -0.3, 0.05, 0.14, 'o', WHITE], ['box', 0, 1.02, 0, 0.5, 0.03, 0.5, DARK]] },
+  // ---- captured, made in a year nobody on board has heard of. Smoother, stronger on paper, and each with a habit ----
+  fgun: { zh: '自主拦截器', ru: 'АВТОНОМ', kind: 'weapon', fu: true, fit: FWD, arc: [1.2, 1.45, 1.7], col: '#5ae6ff',
+    desc: (l) => `缴获的。每 ${[0.9, 0.75, 0.6][l - 1]} 秒打一发它这一侧的来袭物，不认颜色。它自己要算很多东西：算力一过载就发呆。`,
+    shape: [['cyl', 0, 0.14, 0, 0.5, 0.14, 'o', FUT], ['cyl', 0, 0.62, 0, 0.36, 0.36, 'o', FUT, 0.24], ['cyl', 0, 0.66, 0.55, 0.1, 0.5, 'f', FUT, 0.05], ['cyl', 0, 0.66, 1.06, 0.07, 0.04, 'f', CYAN], ['cyl', 0, 0.4, 0, 0.41, 0.03, 'o', CYAN], ['cyl', 0, 1.02, 0, 0.12, 0.05, 'o', CYAN]] },
+  fcore: { zh: '神经算力芯', ru: 'ЯДРО', kind: 'sensor', fu: true, fit: AFT, col: '#5ae6ff',
+    desc: (l) => `缴获的。算力上限 +${[6, 8, 10][l - 1]}。每隔 40 秒它要找一台服务器对时，找不到，那 3 秒里识别框全部停住。`,
+    shape: [['cyl', 0, 0.12, 0, 0.6, 0.12, 'o', FUT], ['cyl', 0, 0.6, 0, 0.45, 0.4, 'o', FUT, 0.3], ['cyl', 0, 0.6, 0, 0.48, 0.04, 'o', CYAN], ['cyl', 0, 0.85, 0, 0.4, 0.03, 'o', CYAN], ['cyl', 0, 1.1, 0, 0.18, 0.12, 'o', CYAN, 0.1]] },
+  fsail: { zh: '等离子侧帆', ru: 'ПАРУС', kind: 'power', fu: true, fit: SIDE, col: '#5ae6ff',
+    desc: (l) => `缴获的。装在哪一侧，朝另一侧平移快 ${[110, 140, 170][l - 1]}%。吃电是侧推助推器的两倍。`,
+    shape: [['box', 0, 0.12, 0, 0.26, 0.12, 0.9, FUT], ['box', 0, 0.95, 0, 0.03, 0.8, 1.1, CYAN], ['box', 0, 0.95, 0, 0.05, 0.84, 0.05, FUT], ['box', 0, 1.78, 0, 0.05, 0.03, 1.14, FUT], ['box', 0, 0.95, 1.12, 0.05, 0.84, 0.03, FUT], ['box', 0, 0.95, -1.12, 0.05, 0.84, 0.03, FUT]] },
+  flens: { zh: '相干阵列', ru: 'РЕШЁТКА', kind: 'weapon', fu: true, fit: FWD, col: '#5ae6ff',
+    desc: (l) => `缴获的。打 Boss 的伤害提高 ${[120, 160, 200][l - 1]}%。可每一发之后，充能要多等三分之一。`,
+    shape: [['box', 0, 0.2, -0.2, 0.4, 0.2, 0.5, FUT], ['cyl', 0, 0.46, 0.7, 0.42, 0.5, 'f', FUT, 0.5], ['cyl', 0, 0.46, 1.22, 0.5, 0.03, 'f', CYAN], ['cyl', -0.22, 0.46, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0.22, 0.46, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0, 0.68, 1.26, 0.1, 0.03, 'f', CYAN], ['cyl', 0, 0.24, 1.26, 0.1, 0.03, 'f', CYAN]] },
 };
 // What a module asks of the ship. Everything on board shares one computer and one bus:
 //   cpu — computing. The same computer runs the recogniser that boxes and labels incoming things, the fire-control
@@ -81,31 +108,45 @@ export const MODS = {
 //         (A spare capacitor bank ADDS to the bus instead of drawing from it.)
 // Nothing stops the player from bolting everything on; the ship just gets slower in the head, or in the gun.
 export const CPU_MAX = 8, PW_MAX = 8;
-const COST = { emp: [1, 3], burst: [1, 2], over: [2, 4], repair: [3, 2], turret: [4, 2], aim: [4, 1], armor: [0, 0], react: [1, 1], twin: [1, 3], lance: [0, 3], prism: [4, 1], cap: [0, 0], tank: [0, 0] };
-for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; }
-export const COST_ZH = (m) => (m === MODS.cap ? '算力 0 · 给母线加电 +2/+3/+4' : `算力 ${m.cpu} · 能源 ${m.pw}`);
+const COST = { emp: [1, 3], burst: [1, 2], over: [2, 4], repair: [3, 2], turret: [4, 2], aim: [4, 1], armor: [0, 0], react: [1, 1], twin: [1, 3], lance: [0, 3], prism: [4, 1], cap: [0, 0], tank: [0, 1],
+  boost: [0, 2], core: [0, 1], fgun: [6, 3], fcore: [0, 4], fsail: [1, 4], flens: [2, 5] };
+const CLASS = { emp: 'las', burst: 'hul', over: 'las', repair: 'ai', turret: 'ai', aim: 'ai', armor: 'hul', react: 'hul', twin: 'las', lance: 'las', prism: 'ai', cap: 'hul', tank: 'drv', boost: 'drv', core: 'ai', fgun: 'ai', fcore: 'ai', fsail: 'drv', flens: 'las' };
+// one line the mechanic says the first time a module flies: what you will notice, in plain words
+const TIPS = { emp: '全频段脉冲装好了。按键一下，眼前能炸的全炸。冷却很长，留给最挤的那一刻。', burst: '近防炸环：准星指哪儿炸哪儿，一小片。', over: '相位过载：按下去那几秒激光不用等充能，也不认颜色。吃电最凶的一件。',
+  repair: '抢修机器人上岗了。船体掉了再按，满的时候按是浪费。', turret: '点防御炮会自己开火，但只管它朝的那一片。它占的算力不少。', aim: '火控雷达：它朝的那一片里，准星偏一点也算打中。', armor: '附加装甲只挡它朝的那一侧。挨打多的是哪边，就朝哪边。',
+  react: '反应装甲：挨了打它自己炸开，把那一侧清掉。', twin: '双联分光镜：一发激光顺带打旁边的小东西。它和主炮用同一个电容。', lance: '穿甲透镜：打大家伙更疼，打小东西没区别。', prism: '自适应棱镜替你对颜色了。算力它吃四格，装之前看看预算条。',
+  cap: '副电容：母线上多了几格电，激光也充得快些。', tank: '推进剂罐：油门和平移都省燃料。', boost: '侧推助推器只往一边推。装在左桅，往右躲就快；往左还是老样子。想两边都快，就得装两个。', core: '备份计算机上线，算力上限高了。老机器，慢，但不出岔子。',
+  fgun: '缴获的拦截器。打得是快……可它一直在后台算东西，算力不够它就停。别全指望它。', fcore: '那块缴获的算力芯每隔一阵就要“对时”，对不上就卡三秒。我拔不掉那个程序。', fsail: '缴获的侧帆：推得比咱们的助推器狠，吃电也狠。', flens: '缴获的阵列：打大家伙是真疼，可每一发之后要多等一会儿。' };
+for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; MODS[k].cls = CLASS[k]; MODS[k].tip = TIPS[k]; }
+export const COST_ZH = (m) => `${CLS[m.cls].zh}${m.fu ? ' · 缴获' : ''} · ` + (m === MODS.cap ? '不耗电 · 给母线加电 +2/+3/+4' : m === MODS.core || m === MODS.fcore ? `加算力上限 · 能源 ${m.pw}` : m.cls === 'hul' ? (m.pw ? `能源 ${m.pw}` : '不耗电') : `算力 ${m.cpu} · 能源 ${m.pw}`);
 export const MOD_IDS = Object.keys(MODS);
 const tbl = (a, l) => (l > 0 ? a[Math.min(3, l) - 1] : 0);
 
-function fresh() { return { own: {}, slots: SLOTS.map(() => null) }; }   // own: id -> level     slots: module id per hardpoint
+function fresh() { return { own: {}, slots: SLOTS.map(() => null), up: { cpu: 0, pw: 0, ext: 0 }, told: {} }; }   // up: what the overhauls have added   told: modules already explained in flight   // own: id -> level     slots: module id per hardpoint
 const KEY = 'orbital-echo-gear2';
 
 export class Loadout {
   constructor(g) {
     this.g = g; this.story = fresh(); this.run = null; this.rev = 0; this.resetTimers();
-    try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.own && Array.isArray(s.slots) && s.slots.length === SLOTS.length) { for (const k of Object.keys(s.own)) if (MODS[k]) this.story.own[k] = Math.max(1, Math.min(3, s.own[k] | 0)); this.story.slots = s.slots.map((x, i) => (MODS[x] && this.story.own[x] && MODS[x].fit.includes(SLOTS[i].id) ? x : null)); } } catch (e) { /* no saved gear */ }
+    try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.own && Array.isArray(s.slots)) { while (s.slots.length < SLOTS.length) s.slots.push(null); if (s.up) this.story.up = { cpu: s.up.cpu | 0, pw: s.up.pw | 0, ext: s.up.ext ? 1 : 0 }; if (s.told) this.story.told = s.told; for (const k of Object.keys(s.own)) if (MODS[k]) this.story.own[k] = Math.max(1, Math.min(3, s.own[k] | 0)); this.story.slots = s.slots.map((x, i) => (MODS[x] && this.story.own[x] && MODS[x].fit.includes(SLOTS[i].id) ? x : null)); } } catch (e) { /* no saved gear */ }
     this.recalc();
   }
   get cur() { return this.run || this.story; }
   save() { if (!this.run) try { localStorage.setItem(KEY, JSON.stringify(this.story)); } catch (e) { /* storage unavailable */ } }
   startRun() { this.run = fresh(); this.resetTimers(); this.recalc(); }
   endRun() { this.run = null; this.resetTimers(); this.recalc(); }
-  resetTimers() { this.cds = {}; this.odT = 0; this.turT = 2; this.reactT = 0; this.ult = { cd: 0, ch: 0, sw: 0, hit: null }; this.fx = []; }
+  resetTimers() { this.cds = {}; this.odT = 0; this.turT = 2; this.reactT = 0; this.ult = { cd: 0, ch: 0, sw: 0, hit: null }; this.fx = []; this.fgT = 2; this.syncT = 25; this.stall = 0; }
 
   level(id) { return this.cur.own[id] || 0; }
   slotOf(id) { return this.cur.slots.indexOf(id); }
   eff(id) { return this.slotOf(id) < 0 ? 0 : this.level(id); }             // 0 unless mounted
-  fits(id, i) { return MODS[id].fit.includes(SLOTS[i].id); }
+  fits(id, i) { return MODS[id].fit.includes(SLOTS[i].id) && (!SLOTS[i].ext || !!this.cur.up.ext); }
+  get nSlots() { return this.cur.up.ext ? SLOTS.length : SLOTS.length - 2; }
+  // an overhaul: one more rack of computing, one more bus bar, or the captured hull section
+  addUp(k) { const u = this.cur.up; if (k === 'ext') u.ext = 1; else u[k] = Math.min(6, u[k] + 1); this.recalc(); this.save(); }
+  upgradeRandom() { const p = Object.keys(this.cur.own).filter((id) => this.level(id) < 3); if (!p.length) return null; const id = p[Math.random() * p.length | 0]; this.cur.own[id]++; this.recalc(); this.save(); return id; }
+  // modules flying for the first time (each is explained once)
+  fresh() { const c = this.cur, out = c.slots.filter((id) => id && !c.told[id]); for (const id of out) c.told[id] = 1; if (out.length) this.save(); return out; }
   stash() { return Object.keys(this.cur.own).filter((id) => this.slotOf(id) < 0); }
   // the cone a mounted directional module covers: { face, half } in body axes, or null
   cover(id) { const i = this.slotOf(id), m = MODS[id]; if (i < 0 || !m.arc || !SLOTS[i].face) return null; return { face: SLOTS[i].face, half: SLOTS[i].half * m.arc[this.level(id) - 1], slot: i }; }
@@ -116,7 +157,7 @@ export class Loadout {
     // nothing that plays the game for you early on: no auto-firing turret in the very first pick, and no prism (auto colour
     // match) until three modules are aboard — by then the player has switched phase by hand through at least two chapters
     const have = Object.keys(this.cur.own).length;
-    const pool = MOD_IDS.filter((id) => this.level(id) < 3 && !(id === 'prism' && have < 3) && !(id === 'turret' && have < 1)), out = [];
+    const pool = MOD_IDS.filter((id) => this.level(id) < 3 && !(id === 'prism' && have < 3) && !(id === 'turret' && have < 1) && !(MODS[id].fu && have < 2 && !this.level(id))), out = [];
     while (out.length < n && pool.length) out.push(pool.splice(Math.random() * pool.length | 0, 1)[0]);
     return out;
   }
@@ -139,19 +180,22 @@ export class Loadout {
     const e = (id) => this.eff(id), s = this.st = {};
     s.aimK = 1 + tbl([0.8, 1.3, 1.8], e('aim'));
     s.chargeK = 1 - tbl([0.25, 0.40, 0.52], e('cap')); s.ultK = 1 - tbl([0.10, 0.18, 0.25], e('cap'));
-    s.bossK = 1 + tbl([0.35, 0.6, 0.9], e('lance'));
+    s.bossK = (1 + tbl([0.35, 0.6, 0.9], e('lance'))) * (1 + tbl([1.2, 1.6, 2.0], e('flens'))); if (e('flens')) s.chargeK *= 1.35;
     s.armorK = 1 - tbl([0.40, 0.52, 0.62], e('armor'));
-    s.turret = tbl([2.6, 2.0, 1.5], e('turret'));
+    s.turret = tbl([2.6, 2.0, 1.5], e('turret')); s.fgun = tbl([0.9, 0.75, 0.6], e('fgun'));
+    // side thrusters push the ship AWAY from the side they sit on: one on the port mast makes dodging to starboard faster, and only that
+    s.push = { l: 1, r: 1, u: 1, d: 1 }; const side = { port: 'r', stbd: 'l', dorsal: 'd', ventral: 'u' };
+    for (const [id, tb] of [['boost', [0.45, 0.65, 0.85]], ['fsail', [1.1, 1.4, 1.7]]]) { const i = this.slotOf(id); if (i >= 0 && side[SLOTS[i].id]) s.push[side[SLOTS[i].id]] += tbl(tb, this.level(id)); }
     s.twin = e('twin'); s.prism = e('prism'); s.react = e('react');
     s.propK = 1 - tbl([0.35, 0.5, 0.62], e('tank')); s.strafeK = 1 + tbl([0.15, 0.25, 0.35], e('tank'));
     this.actives = this.cur.slots.filter((id) => id && MODS[id].active).slice(0, 2);   // F, G
     // the two budgets
     s.cpu = 0; s.pw = 0; for (const id of this.cur.slots) if (id) { s.cpu += MODS[id].cpu; s.pw += MODS[id].pw; }
-    s.pwMax = PW_MAX + tbl([2, 3, 4], e('cap'));
-    s.cpuOver = Math.max(0, s.cpu / CPU_MAX - 1); s.pwOver = Math.max(0, s.pw / s.pwMax - 1);
-    s.lag = s.cpuOver > 0 ? 0.25 + 1.1 * s.cpuOver : 0;                      // seconds the recogniser runs behind
+    s.pwMax = PW_MAX + tbl([2, 3, 4], e('cap')) + this.cur.up.pw; s.cpuMax = CPU_MAX + this.cur.up.cpu + tbl([3, 4, 5], e('core')) + tbl([6, 8, 10], e('fcore'));
+    s.cpuOver = Math.max(0, s.cpu / s.cpuMax - 1); s.pwOver = Math.max(0, s.pw / s.pwMax - 1);
+    s.lag = s.lag0 = s.cpuOver > 0 ? 0.25 + 1.1 * s.cpuOver : 0;                      // seconds the recogniser runs behind
     s.pwK = 1 + 0.9 * s.pwOver;                                             // recharge times are multiplied by this
-    if (s.cpuOver > 0) { s.aimK = 1 + (s.aimK - 1) / (1 + 2 * s.cpuOver); if (s.turret) s.turret *= 1 + 1.5 * s.cpuOver; }
+    if (s.cpuOver > 0) { s.aimK = 1 + (s.aimK - 1) / (1 + 2 * s.cpuOver); if (s.turret) s.turret *= 1 + 1.5 * s.cpuOver; if (s.fgun) s.fgun *= 1 + 5 * s.cpuOver; }
     s.ultK *= s.pwK;
     this.rev++;
   }
@@ -171,6 +215,9 @@ export class Loadout {
     this.reactT -= dt;
     for (const f of this.fx) f.t += dt; this.fx = this.fx.filter((f) => f.t < 0.5);
     if (this.st.turret && (this.turT -= dt) <= 0) this.turT = w.turretShot(this.st.prism > 0) ? this.st.turret : 0.2;
+    // the captured core keeps trying to set its clock from a server that is not there; while it tries, the recogniser hangs — and the captured gun with it
+    if (this.eff('fcore') && g.mode === 'play') { if (this.stall > 0) { if ((this.stall -= dt) <= 0) { this.st.lag = this.st.lag0; g.setBanner('神经算力芯：对时失败，继续工作'); } } else if ((this.syncT -= dt) <= 0) { this.syncT = 40; this.stall = 3; this.st.lag = this.st.lag0 + 2.5; g.audio.tick(); g.setBanner('神经算力芯：正在对时 —— 找不到服务器 · 识别框停 3 秒'); } }
+    if (this.st.fgun && this.stall <= 0 && (this.fgT -= dt) <= 0) this.fgT = w.turretShot(true, 'fgun') ? this.st.fgun : 0.15;
     // the big gun: charge (engines starved), sweep across the whole picture, long cooldown
     if (u.cd > 0 && (u.cd -= dt * (w.storm ? 6 : 1)) <= 0) { u.cd = 0; g.audio.ready(); g.setBanner('聚能光扫 —— 充能完毕（V）'); }
     if (u.ch > 0) { g.charge = 0; if ((u.ch -= dt) <= 0) { u.ch = 0; u.sw = 1e-6; u.hit = new Set(); g.audio.beam(); g.audio.sweep(this.ULT_SW, 200, 2600, 0.16); g.tear(0.3); } }

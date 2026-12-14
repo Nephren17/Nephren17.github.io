@@ -8,6 +8,7 @@
 // only call out what you need right now. What is wrong with the world comes out a piece at a time.
 // All nine chapters are here (see docs/剧情大纲.md); stage 10 is the free watch that follows the epilogue:
 // pick any boss, or a drill, and fly it — nothing there touches the story.
+import { MODS } from './Loadout.js';
 import S2 from './story/ch2.js';
 import S3 from './story/ch3.js';
 import S4 from './story/ch4.js';
@@ -60,7 +61,15 @@ function* tune(g, total) {
   g.world.tune = null;
 }
 // A wreck has been hauled in: pick one of three modules out of it, then the refit bay.
-function* loot(g, first) { yield cut('loot', { first }); yield cut('refit'); }
+const CAPTIVE = [null, 'ALICE', 'BETTY', 'CORA', 'DORIS', 'ELSIE', 'FAYE'];
+function* loot(g, first) {
+  const told = g.gear.cur.told;
+  if (!told._primer) { told._primer = 1; g.gear.save(); yield cut('primer'); }
+  yield cut('loot', { first });
+  if (!first) yield cut('strip', { who: g.run ? null : CAPTIVE[g.stage] });      // overhaul: strip the wreck
+  yield cut('refit');
+  for (const id of g.gear.fresh().slice(0, 2)) { g.say(Z, '', MODS[id].tip); yield wait(4.2); }   // anything flying for the first time gets one line from the mechanic
+}
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // The expedition's waves. d = how far out we are (1, 2, 3, ...): everything gets thicker with it.
 const WAVES = {
@@ -81,6 +90,17 @@ const EVENTS = {
   debris: { zh: '垃圾带', goal: '穿过垃圾带：小的打掉 · 大的平移躲开', *run(g, k) {
     const n = Math.round((16 + 6 * k) * rk(g));
     for (let i = 0; i < n; i++) { g.world.spawnJunk(Math.random() < 0.3 + 0.05 * k); if (i % 4 === 3) g.world.spawnJunk(false); if (k >= 2 && i % 6 === 5) g.world.spawnFlak([rr(-14, 14), rr(-9, 9), 60]); yield wait(Math.max(0.55, 1.25 - 0.12 * k) / Math.max(0.8, rk(g))); }
+  } },
+  // a dead constellation: string after string of identical flat satellites crossing the track, evenly spaced, with a gap in each
+  // string. The dead ones cannot be shot; the few with a light still on can, and each is worth a probe at the next overhaul.
+  chain: { zh: '废弃星座', goal: '一串串平板卫星横在航线上：从缺口钻过去 · 亮着绿灯的打掉，能拆零件', *run(g, k) {
+    const w = g.world, rows = Math.round((5 + 2 * k) * Math.max(1, Math.pow(rk(g), 0.5)));
+    for (let r = 0; r < rows; r++) {
+      const vert = r % 3 === 2, gap = (Math.random() * 5 | 0) - 2, lit = (Math.random() * 7 | 0) - 3, tilt = rr(-0.25, 0.25);
+      for (let i = -4; i <= 4; i++) { if (i === gap || (k < 2 && i === gap + 1)) continue; const u = i * 5.2, v = u * tilt + rr(-0.6, 0.6); w.spawnSat(vert ? [v, u * 0.7] : [u, v], i === lit); }
+      if (k >= 2 && r % 2) w.spawnWarhead({ speed: 12 });
+      yield wait(Math.max(1.9, 3.3 - 0.35 * k) / Math.max(0.8, Math.pow(rk(g), 0.6)));
+    }
   } },
   // a meteor stream: big rocks to steer around, chips to shoot; later, micro-missiles hiding among them
   rocks: { zh: '流星群', goal: '穿过流星群：碎石打掉 · 小行星绕开', *run(g, k) {
@@ -104,7 +124,7 @@ const EVENTS = {
   // a solar storm. The wind feeds the wings (the capacitor and the sweep recharge far faster), and what it throws at us
   // comes as figures, one gust at a time: a curtain of aurora in one colour, a wave, a spiral, a flower.
   storm: { zh: '太阳风暴', goal: '太阳风暴：极光帘切同色穿过 · 粉色等离子从缝里钻 · 电容白送电，V 光扫放开用', *run(g, k) {
-    const w = g.world, pace = 1 / Math.max(0.8, rk(g)), n = 6 + 2 * k;
+    const w = g.world, pace = 1 / Math.max(0.8, rk(g)), n = Math.round((6 + 2 * k) * Math.max(1, Math.pow(rk(g), 0.5))), more = Math.max(0, Math.round((rk(g) - 1) * 5));   // harder: more figures, closer together, and loose plasma between them
     w.storm = { t: 0, a: 0, on: true, pulse: 1 };
     g.setBanner('太阳风往太阳翼里送电 —— 激光回充加快 · V 光扫几秒一次');
     yield wait(2.6);
@@ -125,6 +145,7 @@ const EVENTS = {
         for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283, r = 15 * Math.abs(Math.cos(2 * a)); if (r < 2 && i) continue; w.later((1 - r / 15) * 0.5, () => w.spawnBolt('orb', from, [c[0] + Math.cos(a + a0) * r, c[1] + Math.sin(a + a0) * r], { speed: 11 })); }
       }
       if (k >= 2 && s % 2) w.spawnLance([rr(-20, 20), rr(-10, 10), 66], 1.8);
+      for (let j = 0; j < more; j++) w.later(1.2 + j * 0.35, () => w.storm && w.spawnBolt('orb', from, [rr(-16, 16), rr(-10, 10)], { speed: 12 }));
       yield wait((fig === 1 ? 3.6 : 4.4) * pace);
     }
     yield clear();
@@ -221,6 +242,12 @@ const STAGES = {
     yield clear();
     g.say(L, '', '电容回充正常。水还是热的。');
     yield wait(2.5);
+    yield* storyEvent(g, 'e1c', 'chain', 0);
+    g.say(Z, '', '后面还跟着一片碎的。小的打掉，大的绕开，炮弹照旧躲。');
+    g.setGoal('清掉碎片和炮弹');
+    yield* WAVES.flak.run(g, 3);
+    yield clear();
+    yield wait(1.5);
 
     // ---- Boss 登场：ALICE ----
     yield vn(T1,
@@ -662,7 +689,7 @@ STAGES[11] = function* (g) {
       yield clear(); yield wait(1.6);
     }
     { // something on the way that is not a fight with anybody: every leg, in a fixed order — the storm first
-      const ek = ['storm', 'belt', 'debris', 'ground', 'rocks', 'relay'][(d - 1) % 6], E = EVENTS[ek];
+      const ek = ['storm', 'chain', 'debris', 'ground', 'belt', 'rocks', 'relay'][(d - 1) % 7], E = EVENTS[ek];
       g.setGoal(`第 ${d} 段 · ${E.goal}`); g.setBanner(`前方：${E.zh}`); g.say(L, '', `前方：${E.zh}。`);
       yield wait(2); yield* E.run(g, Math.min(3, 1 + (d >> 2))); yield clear(); yield wait(1.6);
     }

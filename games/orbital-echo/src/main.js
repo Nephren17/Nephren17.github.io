@@ -43,10 +43,12 @@ g.CORRIDOR = 50;
 //   spd: closing speed of everything inbound   dmg: hull damage taken   charge: laser recharge time   hit: damage a boss takes per hit
 //   rate: how often a boss throws a barrage, how many missiles a salvo holds, how often escorts turn up
 g.DIFFS = [
-  { name: '剧情', note: '只想看故事：来袭慢、弹幕稀、船体厚', spd: 0.82, dmg: 0.6, charge: 0.8, hit: 1.35, rate: 0.6 },
-  { name: '见习', note: '弹幕和导弹都是全套，但留了余量', spd: 1, dmg: 1, charge: 1, hit: 1, rate: 1 },
-  { name: '普通', note: '来袭更快更密 · 船体更薄', spd: 1.15, dmg: 1.35, charge: 1.1, hit: 0.85, rate: 1.35 },
-  { name: '困难', note: '弹幕翻倍 · 挨不了几下', spd: 1.3, dmg: 1.8, charge: 1.25, hit: 0.7, rate: 1.8 },
+  // spd: closing speed · dmg: damage taken · charge: laser recharge time · hit: damage dealt to bosses · rate: how much of everything
+  // tune: seconds to match a waveform before the carrier bites back (0 = no limit) · warn: how long a ground beam warns
+  { name: '剧情', note: '只想看故事：来袭慢、弹幕稀、调波形不限时', spd: 0.9, dmg: 0.75, charge: 0.85, hit: 1.25, rate: 0.75, tune: 0, warn: 1.15 },
+  { name: '见习', note: '全套弹幕 · 调波形限 12 秒', spd: 1.08, dmg: 1.15, charge: 1, hit: 1, rate: 1.2, tune: 12, warn: 1 },
+  { name: '普通', note: '更快更密 · 船体更薄 · 调波形限 8 秒', spd: 1.25, dmg: 1.55, charge: 1.12, hit: 0.85, rate: 1.65, tune: 8, warn: 0.85 },
+  { name: '困难', note: '弹幕翻倍还多 · 挨不了几下 · 调波形限 5.5 秒 · 红圈给的时间更短', spd: 1.42, dmg: 2.1, charge: 1.25, hit: 0.7, rate: 2.2, tune: 5.5, warn: 0.7 },
 ];
 g.setDiff = (i) => { g.diffI = Math.max(0, Math.min(3, i)); g.diff = g.DIFFS[g.diffI]; try { localStorage.setItem('orbital-echo-diff2', String(g.diffI)); } catch (e) { /* storage unavailable */ } };
 { let d0 = 1; try { const v = localStorage.getItem('orbital-echo-diff2'); if (v !== null && +v >= 0 && +v <= 3) d0 = +v; } catch (e) { /* default */ } g.diffI = d0; g.diff = g.DIFFS[d0]; }
@@ -152,8 +154,9 @@ function sim(dt) {
   if (k.Space) { sx = ty; sy = tx; tx = ty = 0; }
   const sv = g.sv, ain = sx || sy;
   const SV = STRAFE_V * g.gear.st.strafeK * (g.gear.slow ? 0.45 : 1);
-  sv[0] += (sx * SV - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
-  sv[1] += (sy * SV - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
+  const push = g.gear.st.push;                                             // side thrusters: faster one way than the other
+  sv[0] += (sx * SV * (sx > 0 ? push.r : push.l) - sv[0]) * Math.min(1, dt * (sx ? 3.2 : 2.2));
+  sv[1] += (sy * SV * (sy > 0 ? push.u : push.d) - sv[1]) * Math.min(1, dt * (sy ? 3.2 : 2.2));
   const vel = quat.rot(b.q, [sv[0], sv[1], 0]);
   // The ship flies where its nose points: turn off the track axis and it really drifts that way.
   const fw = b.forward(), fl = Math.hypot(fw[0], fw[1]), dead = 0.03;

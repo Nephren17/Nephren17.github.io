@@ -1,7 +1,7 @@
 // Procedural motion-graphics cutscene engine. Each scene is a timeline:
 //   { dur, events:[{t, fn, sfx?}], update(t, dt), draw(ctx, t), end() }
 // Events fire once as time passes; skipping fires the remaining state events (not the sounds).
-import { lootScene, refitScene, recapScene, hookScene } from './Refit.js';
+import { lootScene, refitScene, recapScene, hookScene, primerScene, stripScene } from './Refit.js';
 import { taleScene } from './Tale.js';
 import { W, H, RECT, FONT } from '../config.js';
 import { drawAvatar } from './AvatarRenderer.js';
@@ -704,7 +704,7 @@ SCENES.select = (g) => {
   return sc;
 };
 
-SCENES.tale = taleScene; SCENES.loot = lootScene; SCENES.refit = refitScene; SCENES.recap = recapScene; SCENES.hook = hookScene;
+SCENES.tale = taleScene; SCENES.primer = primerScene; SCENES.strip = stripScene; SCENES.loot = lootScene; SCENES.refit = refitScene; SCENES.recap = recapScene; SCENES.hook = hookScene;
 
 export class CutsceneDirector {
   constructor(g) { this.g = g; this.active = false; this.t = 0; this.sc = null; this.parts = []; }

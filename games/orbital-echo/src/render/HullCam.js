@@ -97,8 +97,8 @@ function buildModel() {
 }
 const BASE = buildModel();
 function partQuads(q, fr, part, k) {
-  if (part[0] === 'box') { const [, a, o, f, ha, ho, hf, col] = part; pBox(q, fr, [a * k, o * k, f * k], [ha * k, ho * k, hf * k], col, { mod: true, glow: col === GLOWS[0] || col === GLOWS[1] }); }
-  else { const [, a, o, f, r, hl, ax, col, r1] = part; pCyl(q, fr, [a * k, o * k, f * k], r * k, (r1 ?? r) * k, hl * k, ax, col, { mod: true, glow: col === GLOWS[0] || col === GLOWS[1] }, 12); }
+  if (part[0] === 'box') { const [, a, o, f, ha, ho, hf, col] = part; pBox(q, fr, [a * k, o * k, f * k], [ha * k, ho * k, hf * k], col, { mod: true, glow: GLOWS.includes(col) }); }
+  else { const [, a, o, f, r, hl, ax, col, r1] = part; pCyl(q, fr, [a * k, o * k, f * k], r * k, (r1 ?? r) * k, hl * k, ax, col, { mod: true, glow: GLOWS.includes(col) }, 12); }
 }
 const slotFrame = (sl) => ({ o: sl.p, a: sl.side, u: sl.out, f: [0, 0, 1] });
 let cache = { rev: -1, m: BASE };
@@ -106,8 +106,15 @@ export function shipModel(gear) {
   if (!gear) return BASE;
   if (cache.rev === gear.rev && cache.g === gear) return cache.m;
   const q = BASE.slice();
+  if (gear.cur.up && gear.cur.up.ext) {   // the captured section: a smooth white pod slung under the belly on two old steel pylons — plainly not from the same yard
+    const FUT = [236, 240, 248], CY = GLOWS[2], Y = -3.3;
+    pCyl(q, BODY, [0, Y, 1.9], 1.02, 1.02, 2.7, 'f', FUT, {}, 16); pCyl(q, BODY, [0, Y, 5.1], 1.02, 0.3, 0.5, 'f', FUT, {}, 16); pCyl(q, BODY, [0, Y, -1.2], 0.7, 1.02, 0.4, 'f', FUT, {}, 16);
+    for (const z of [0.4, 3.4]) pCyl(q, BODY, [0, Y, z], 1.05, 1.05, 0.05, 'f', CY, { glow: true }, 16);
+    pBox(q, BODY, [0.75, Y + 0.3, 1.9], [0.02, 0.1, 1.6], CY, { glow: true }); pBox(q, BODY, [-0.75, Y + 0.3, 1.9], [0.02, 0.1, 1.6], CY, { glow: true });
+    for (const z of [0.2, 3.6]) { pBox(q, BODY, [0.5, -2.1, z], [0.07, 0.55, 0.12], [92, 94, 98]); pBox(q, BODY, [-0.5, -2.1, z], [0.07, 0.55, 0.12], [92, 94, 98]); pBox(q, BODY, [0, -2.25, z], [0.62, 0.06, 0.16], [204, 62, 40]); }
+  }
   gear.cur.slots.forEach((id, i) => {
-    const sl = SLOTS[i], fr = slotFrame(sl);
+    const sl = SLOTS[i], fr = slotFrame(sl); if (sl.ext && !(gear.cur.up && gear.cur.up.ext)) return;
     pCyl(q, fr, [0, -0.02, 0], 0.62, 0.62, 0.05, 'o', id ? [200, 170, 80] : [70, 72, 76], {}, 10);                // the hardpoint's mounting ring
     if (id) for (const part of MODS[id].shape) partQuads(q, fr, part, 1.25 * (1 + 0.1 * (gear.level(id) - 1)));
   });

@@ -294,6 +294,7 @@ export class World {
     if (e.kind === 'warhead' && e.hp > 1) { e.hp--; e.flash = 0.5; e.heavy = false; g.audio.tick(); g.setBanner('重型导弹 —— 外壳打掉了，再补一枪'); return true; }
     const i = this.ents.indexOf(e); if (i >= 0) this.ents.splice(i, 1);
     this.kills++;
+    if (e.sat) { g.scrap = Math.min(3, (g.scrap || 0) + 1); g.setBanner(`拆下一块还能用的板子 —— 下次整备多一支探针（${g.scrap}/3）`); }
     this.boom(e.p, e.kind === 'warhead' ? 1 : 0.6, e.shield >= 0 ? PHASE[e.shield].col : g.th.hot);
     this.marks.push({ p: e.p.slice(), t: 0, lab: (g.killSeen = (g.killSeen || 0) + 1) <= 5 });
     g.audio.explosion(0.22);
@@ -340,15 +341,15 @@ export class World {
   }
   clearNear(R0, arc) { let n = 0; for (const e of this.ents.slice()) if (this.soft(e) && v3.len(e.p) < R0 && (!arc || this.g.gear.inArc(arc, this.bdir(e.p)))) n += this.zap(e); if (n) { this.blasts.push({ p: [0, 0, 6], t: 0, dur: 0.6, R: 14, own: true }); this.g.audio.explosion(0.5); } return n; }
   // point defence: one shot at the nearest missile / shell / small debris in front of us. Returns whether it fired.
-  turretShot(anyCol) {
+  turretShot(anyCol, id = 'turret') {
     const g = this.g; let best = null, bd = 70;
     for (const e of this.ents) {
       if (e.kind !== 'warhead' && e.kind !== 'flak' && !(e.kind === 'junk' && !e.big)) continue;
       if (e.shield >= 0 && e.shield !== g.phase && !anyCol) continue;
-      const d = v3.len(e.p); if (d < bd && g.gear.inArc('turret', this.bdir(e.p))) { bd = d; best = e; }
+      const d = v3.len(e.p); if (d < bd && g.gear.inArc(id, this.bdir(e.p))) { bd = d; best = e; }
     }
     if (!best) return false;
-    this.subFx.push({ from: null, to: best.p.slice(), t: 0, tur: true }); g.gear.fx.push({ id: 'turret', t: 0 }); g.audio.tick();
+    this.subFx.push({ from: null, to: best.p.slice(), t: 0, tur: true }); g.gear.fx.push({ id, t: 0 }); g.audio.tick();
     const was = best.p.slice(); if (this.damage(best, anyCol) && !this.ents.includes(best)) this.closeKill(best, was);
     return true;
   }
@@ -360,10 +361,13 @@ export class World {
     const tgt = [off[0], off[1], 0], orb = type === 'orb';
     this.ents.push({ kind: 'junk', bolt: type, big: true, p: from.slice(), d: v3.norm(v3.sub(tgt, from)), speed: o.speed ?? (orb ? 13 : 30), shield: -1, flash: 0, hitR: orb ? 2.6 : 2.3, dmg: orb ? 7 : 10, rot: 0, spin: 0, seed: 0 });
   }
+  // a dead flat-panel satellite from a string of thousands nobody ever cleared away. It does not aim: it crosses at `off`.
+  // Most are dead metal (go round); a few still have a light on and can be shot — and are worth a part or two.
+  spawnSat(off, live = false) { const p = [off[0] + rnd(-1, 1), off[1] + rnd(-1, 1), 72]; this.ents.push({ kind: 'junk', sat: true, live, big: !live, p, d: v3.norm(v3.sub([off[0], off[1], 0], p)), speed: 11, shield: -1, flash: 0, hitR: live ? 3 : 3.4, rot: rnd(-0.3, 0.3), spin: rnd(-0.15, 0.15), seed: 0 }); }
   // an asteroid: a big slow rock that cannot be broken, with a few chips flying around it that can
   spawnRock(big = true) { const p = v3.scale(coneDir(0.55), 75), miss = [rnd(-9, 9), rnd(-7, 7), 0]; this.ents.push({ kind: 'junk', rock: true, big, p, d: v3.norm(v3.sub(miss, p)), speed: rnd(9, 13), shield: -1, flash: 0, hitR: big ? 4.6 : 3, rot: rnd(0, 6), spin: rnd(0.3, 0.9) * (Math.random() < 0.5 ? -1 : 1), seed: Math.random() * 4 | 0 }); }
   // an energy lance: it locks the spot where the ship is NOW, glows for `warn` seconds, then burns that spot. Move off it.
-  spawnLance(from, warn = 1.7) { this.lances.push({ from: from.slice(), c: [rnd(-1, 1), rnd(-1, 1)], t: 0, warn, fired: false }); this.g.audio.sweep(warn, 400, 1800, 0.06); }
+  spawnLance(from, warn = 1.7) { warn *= this.g.diff.warn || 1; this.lances.push({ from: from.slice(), c: [rnd(-1, 1), rnd(-1, 1)], t: 0, warn, fired: false }); this.g.audio.sweep(warn, 400, 1800, 0.06); }
   later(t, fn) { this.sched.push({ t, fn }); }
   // a boss's barrage: every few seconds, on top of her own routine. Which one depends on who she is; how thick, on her stage.
   barrage(e, kind) {
@@ -406,6 +410,8 @@ export class World {
     if (tn && !tn.done) {
       if (tn.kind === 'swarm' && !this.ents.some((e) => e.kind === 'drone')) this.tune = null;
       else {
+        // on anything above story difficulty a waveform has a deadline: miss it and whoever owns the carrier pushes a spike down it
+        if (g.diff.tune && g.mode === 'play') { tn.left = (tn.left ?? g.diff.tune) - dt; if (tn.left <= 0) { tn.left = g.diff.tune * 0.75; tn.hold = 0; g.hullHit(9, [rnd(-2, 2), rnd(-2, 2), 3], 3e5); g.tear(0.3); g.setBanner('波形超时 —— 载波上灌进来一个过载脉冲'); } }
         if (g.drag) { g.wave.f = 0.8 + 5.2 * clamp((g.mx - R.x) / R.w, 0, 1); g.wave.a = 220 - 200 * clamp((g.my - R.y) / R.h, 0, 1); }
         tn.match = (1 - Math.min(1, Math.abs(g.wave.f - tn.f) / 1.0)) * (1 - Math.min(1, Math.abs(g.wave.a - tn.a) / 80));
         if (g.drag && tn.match > 0.8) { tn.hold += dt; if ((tn.tick -= dt) <= 0) { tn.tick = 0.12; g.audio.tick(); } }
@@ -831,6 +837,9 @@ export class World {
     c.textBaseline = 'alphabetic';
     if (this.storm) this.drawStorm(c, g);
     if (this.belt || this.rads.length || this.radIn > 0) this.drawRad(c, g);
+    if (this.tune && !this.tune.done && this.tune.left !== undefined) { const tn = this.tune, f = clamp(tn.left / g.diff.tune, 0, 1), w0 = 360, x0 = CX - w0 / 2, y0 = R.y + R.h * 0.4, hot = tn.left < 2.5;   // the waveform's deadline
+      c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x0, y0, w0, 12); c.fillStyle = hot ? (Math.sin(g.time * 22) > 0 ? '#ffffff' : '#ff4030') : '#ffc878'; c.fillRect(x0, y0, w0 * f, 12); c.strokeStyle = '#ffc878'; c.lineWidth = 1.5; c.strokeRect(x0, y0, w0, 12);
+      c.font = `700 18px ${FONT.gost}`; c.textAlign = 'center'; c.fillStyle = hot ? '#ffffff' : '#ffc878'; c.fillText(`对上波形还剩 ${tn.left.toFixed(1)} 秒 · 超时挨一下`, CX, y0 - 8); c.textAlign = 'left'; }
     // laser sweeps
     for (const l of this.lasers) {
       const off = (l.t / l.dur - 0.5) * 2 * 760, col = PHASE[l.color].col;
@@ -1002,10 +1011,28 @@ export class World {
           const orb = e.bolt === 'orb'; s = clamp(F_MAIN * (orb ? 2.4 : 1.2) / pr.z, 4, 190);
           c.save(); c.globalCompositeOperation = 'lighter';
           const gr = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, s); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, orb ? '#ff5ad0' : '#ffe9c4'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-          c.fillStyle = gr; c.globalAlpha = orb ? 0.85 + 0.15 * Math.sin(g.time * 14 + pr.x) : 1; c.beginPath(); c.arc(pr.x, pr.y, s, 0, 7); c.fill();
-          if (!orb) { const tq = g.proj(v3.sub(e.p, v3.scale(e.d, 9))); if (tq.vis) { c.strokeStyle = '#ffffff'; c.lineWidth = Math.max(1.5, s * 0.3); c.globalAlpha = 0.7; c.beginPath(); c.moveTo(pr.x, pr.y); c.lineTo(tq.x, tq.y); c.stroke(); } }
+          c.fillStyle = gr; c.globalAlpha = orb ? 0.85 + 0.15 * Math.sin(g.time * 14 + pr.x) : 0.75; c.beginPath(); c.arc(pr.x, pr.y, orb ? s : s * 0.6, 0, 7); c.fill(); c.globalAlpha = 1;
+          if (!orb) {   // seen head-on it is a core with four spinning flame spikes and shock rings peeling off it
+            const sp = g.time * 9 + e.p[0]; c.strokeStyle = 'rgba(255,190,110,0.9)'; c.lineWidth = Math.max(1.5, s * 0.12); c.beginPath(); for (let k = 0; k < 4; k++) { const a = sp + k * 1.5708; c.moveTo(pr.x + Math.cos(a) * s * 0.35, pr.y + Math.sin(a) * s * 0.35); c.lineTo(pr.x + Math.cos(a) * s * 1.25, pr.y + Math.sin(a) * s * 1.25); } c.stroke();
+            for (let k = 0; k < 2; k++) { const u = (((g.time * 2.2 + k * 0.5 + e.p[1]) % 1) + 1) % 1; c.strokeStyle = `rgba(255,230,190,${0.7 * (1 - u)})`; c.lineWidth = Math.max(1, s * 0.07); c.beginPath(); c.arc(pr.x, pr.y, s * (0.5 + 1.5 * u), 0, 7); c.stroke(); }
+            c.fillStyle = '#ffffff'; c.beginPath(); c.arc(pr.x, pr.y, Math.max(2, s * 0.22), 0, 7); c.fill(); }
+          if (!orb) { const tq = g.proj(v3.sub(e.p, v3.scale(e.d, 12)));   // a tungsten dart: white-hot nose, tapering orange body, a bow shock ahead and a tracer coming apart behind
+            if (tq.vis) { let ux = tq.x - pr.x, uy = tq.y - pr.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul; const nx = -uy, ny = ux, hw = Math.max(2.5, s * 0.34), bl = Math.min(ul, s * 5 + 30);
+              const tg = c.createLinearGradient(pr.x, pr.y, pr.x + ux * ul, pr.y + uy * ul); tg.addColorStop(0, 'rgba(255,240,210,0.9)'); tg.addColorStop(0.25, 'rgba(255,150,60,0.55)'); tg.addColorStop(1, 'rgba(255,90,30,0)');
+              c.fillStyle = tg; c.beginPath(); c.moveTo(pr.x + nx * hw, pr.y + ny * hw); c.lineTo(pr.x + ux * ul, pr.y + uy * ul); c.lineTo(pr.x - nx * hw, pr.y - ny * hw); c.closePath(); c.fill();
+              c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(pr.x - ux * hw * 2.2, pr.y - uy * hw * 2.2); c.lineTo(pr.x + nx * hw * 0.8 + ux * bl * 0.3, pr.y + ny * hw * 0.8 + uy * bl * 0.3); c.lineTo(pr.x + ux * bl, pr.y + uy * bl); c.lineTo(pr.x - nx * hw * 0.8 + ux * bl * 0.3, pr.y - ny * hw * 0.8 + uy * bl * 0.3); c.closePath(); c.fill();
+              c.strokeStyle = 'rgba(255,220,170,0.75)'; c.lineWidth = Math.max(1.2, s * 0.08); c.beginPath(); c.moveTo(pr.x + nx * hw * 3.2 + ux * hw * 3, pr.y + ny * hw * 3.2 + uy * hw * 3); c.quadraticCurveTo(pr.x - ux * hw * 4.4, pr.y - uy * hw * 4.4, pr.x - nx * hw * 3.2 + ux * hw * 3, pr.y - ny * hw * 3.2 + uy * hw * 3); c.stroke();
+              c.fillStyle = '#ffd9a0'; for (let i = 0; i < 6; i++) { const h = Math.sin(i * 37.7 + e.p[0] * 3.1) * 43758.5, f = h - Math.floor(h), u = (g.time * (1.5 + f) + f * 7) % 1, d = ul * (0.2 + 0.8 * u), o = (f - 0.5) * hw * 5 * u; c.globalAlpha = (1 - u) * 0.9; c.fillRect(pr.x + ux * d + nx * o - 1.5, pr.y + uy * d + ny * o - 1.5, 3, 3); } c.globalAlpha = 1; } }
           c.restore();
           if (pr.z < 24) { c.strokeStyle = orb ? '#ff5ad0' : '#ffffff'; c.lineWidth = 2; c.beginPath(); c.arc(pr.x, pr.y, s * 0.9 + 6, 0, 7); c.stroke(); }
+        } else if (e.sat) {   // a flat-panel satellite: one slab of solar cells with a small bus on its edge, tumbling slowly
+          s = clamp(F_MAIN * 3.4 / pr.z, 8, 230); const a = e.rot + g.time * e.spin, ca = Math.cos(a), sa = Math.sin(a), tilt = 0.45 + 0.25 * Math.sin(g.time * 0.6 + e.p[0]);
+          c.save(); c.translate(pr.x, pr.y); c.transform(ca, sa, -sa * tilt, ca * tilt, 0, 0);
+          c.fillStyle = e.live ? '#16263c' : '#14181e'; c.fillRect(-s, -s * 0.5, s * 2, s); c.strokeStyle = e.live ? '#bfe0ff' : '#7a828c'; c.lineWidth = Math.max(1, s * 0.035); c.strokeRect(-s, -s * 0.5, s * 2, s);
+          c.strokeStyle = e.live ? 'rgba(150,200,255,0.5)' : 'rgba(140,150,160,0.3)'; c.lineWidth = 1; c.beginPath(); for (let k = 1; k < 8; k++) { c.moveTo(-s + k * s / 4, -s * 0.5); c.lineTo(-s + k * s / 4, s * 0.5); } c.moveTo(-s, 0); c.lineTo(s, 0); c.stroke();
+          c.fillStyle = e.live ? '#d8dde2' : '#5a6068'; c.fillRect(-s * 0.3, s * 0.5, s * 0.6, s * 0.24); c.fillStyle = '#20262a'; c.fillRect(-s * 0.12, s * 0.74, s * 0.24, s * 0.1);
+          c.restore();
+          if (e.live) { const bl = Math.sin(g.time * 6 + e.p[0]) > 0; c.save(); c.globalCompositeOperation = 'lighter'; const gr = c.createRadialGradient(pr.x, pr.y, 0, pr.x, pr.y, s * 0.6); gr.addColorStop(0, bl ? 'rgba(120,255,170,0.9)' : 'rgba(120,255,170,0.3)'); gr.addColorStop(1, 'rgba(120,255,170,0)'); c.fillStyle = gr; c.beginPath(); c.arc(pr.x, pr.y, s * 0.6, 0, 7); c.fill(); c.restore(); }
         } else {
         s = clamp(F_MAIN * (e.big ? (e.rock ? 3.6 : 2.6) : 1.5) / pr.z, 7, 190);
         drawJunk3D(c, pr.x, pr.y, s, e.rot, e.seed);
@@ -1030,7 +1057,7 @@ export class World {
         const col = near ? (blink ? '#ffffff' : '#ff4030') : th.fg;
         e.cf = e.cf || 0.72 + Math.random() * 0.1;
         const conf = Math.min(0.99, e.cf + (1 - Math.min(1, pr.z / 110)) * 0.2);
-        const lab = `${e.kind === 'warhead' ? (e.rad ? '脏弹·辐射' : e.heavy ? '重型导弹' : e.split ? '分裂导弹' : e.micro ? '微型导弹' : '导弹') : e.kind === 'junk' ? (e.rock ? (e.big ? '小行星' : '碎石') : e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
+        const lab = `${e.kind === 'warhead' ? (e.rad ? '脏弹·辐射' : e.heavy ? '重型导弹' : e.split ? '分裂导弹' : e.micro ? '微型导弹' : '导弹') : e.kind === 'junk' ? (e.rock ? (e.big ? '小行星' : '碎石') : e.sat ? (e.live ? '平板卫星·亮着灯' : '平板卫星·死的') : e.big ? '太空杂物·大' : '太空杂物') : e.kind === 'mine' ? (e.rush ? '断线雷' : e.tgt === 'cargo' ? '引信→火箭' : '引信→本船') : '炮弹'}${e.shield >= 0 ? '·' + PHASE[e.shield].name : ''} ${conf.toFixed(2)} · ${(pr.z * 10).toFixed(0)} m`;
         const bx2 = e.box ? e.box.x : pr.x, by2 = e.box ? e.box.y : pr.y;                 // where the recogniser last saw it (the same place, unless the computer is overloaded)
         c.strokeStyle = col; c.lineWidth = near ? 3.5 : 2; c.strokeRect(bx2 - hw, by2 - hw, hw * 2, hw * 2);
         c.font = `700 14px ${FONT.mono}`; c.textAlign = 'left';
