@@ -60,13 +60,13 @@ function* tune(g, total) {
   }
   g.world.tune = null;
 }
-// A wreck has been hauled in: pick one of three modules out of it, then the refit bay.
+// A wreck has been hauled in: strip it, pick one of the modules that came out of it, then the refit bay.
 const CAPTIVE = [null, 'ALICE', 'BETTY', 'CORA', 'DORIS', 'ELSIE', 'FAYE'];
 function* loot(g, first) {
   const told = g.gear.cur.told;
   if (!told._primer) { told._primer = 1; g.gear.save(); yield cut('primer'); }
+  if (!first) yield cut('strip', { who: g.run ? null : CAPTIVE[g.stage] });      // strip the wreck first: what comes out of it is what there is to choose from
   yield cut('loot', { first });
-  if (!first) yield cut('strip', { who: g.run ? null : CAPTIVE[g.stage] });      // overhaul: strip the wreck
   yield cut('refit');
   for (const id of g.gear.fresh().slice(0, 2)) { g.say(Z, '', MODS[id].tip); yield wait(4.2); }   // anything flying for the first time gets one line from the mechanic
 }

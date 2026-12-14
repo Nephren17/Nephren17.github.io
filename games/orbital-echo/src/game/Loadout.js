@@ -117,8 +117,33 @@ const TIPS = { emp: '全频段脉冲装好了。按键一下，眼前能炸的�
   react: '反应装甲：挨了打它自己炸开，把那一侧清掉。', twin: '双联分光镜：一发激光顺带打旁边的小东西。它和主炮用同一个电容。', lance: '穿甲透镜：打大家伙更疼，打小东西没区别。', prism: '自适应棱镜替你对颜色了。算力它吃四格，装之前看看预算条。',
   cap: '副电容：母线上多了几格电，激光也充得快些。', tank: '推进剂罐：油门和平移都省燃料。', boost: '侧推助推器只往一边推。装在左桅，往右躲就快；往左还是老样子。想两边都快，就得装两个。', core: '备份计算机上线，算力上限高了。老机器，慢，但不出岔子。',
   fgun: '缴获的拦截器。打得是快……可它一直在后台算东西，算力不够它就停。别全指望它。', fcore: '那块缴获的算力芯每隔一阵就要“对时”，对不上就卡三秒。我拔不掉那个程序。', fsail: '缴获的侧帆：推得比咱们的助推器狠，吃电也狠。', flens: '缴获的阵列：打大家伙是真疼，可每一发之后要多等一会儿。' };
-for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; MODS[k].cls = CLASS[k]; MODS[k].tip = TIPS[k]; }
-export const COST_ZH = (m) => `${CLS[m.cls].zh}${m.fu ? ' · 缴获' : ''} · ` + (m === MODS.cap ? '不耗电 · 给母线加电 +2/+3/+4' : m === MODS.core || m === MODS.fcore ? `加算力上限 · 能源 ${m.pw}` : m.cls === 'hul' ? (m.pw ? `能源 ${m.pw}` : '不耗电') : `算力 ${m.cpu} · 能源 ${m.pw}`);
+// Every module carries a nameplate, and Zarya reads it out in the wreck and in the refit bay:
+//   plate — what is stamped on it (where it was made, which batch)     how — the principle, for someone who has never been to space
+//   say   — what Zarya makes of it. The station's own stock is all "batch 91" with an inspector's name; captured kit has two-digit
+//           years the crew reads as 19xx, no inspector, no factory — and every time Zarya has an ordinary explanation ready.
+const LORE = {
+  emp: ['基辅 · 无线电厂 · 批次 91-02 · 质检 奥列娜', '一个线圈瞬间放电，放出一阵很强的无线电。导弹的引信以为撞上了东西，自己就炸了。动能弹没有引信，所以不理它。', '放的时候我们三个也会晕一下。别怕，机柜我包过铜皮。'],
+  burst: ['图拉 · 兵工厂 · 批次 91-06 · 质检 谢苗', '三根管子朝外打一把钢珠。不用瞄，也不用算，所以不占脑子。', '图拉的手艺，一百年没变过样。手册上这么夸的。'],
+  over: ['列宁格勒 · 光学机械厂 · 批次 91-01 · 质检 薇拉', '平时激光要等电容攒满才能打。它把反应堆直接接到炮上，跳过电容：那几秒想打就打，镜片也来不及换颜色。', '我每按一次，米拉就念一遍用电条例。'],
+  repair: ['明斯克 · 自动机厂 · 批次 91-04 · 质检 塔玛拉', '一台带焊枪的小机器人。哪儿漏了、怎么补，它得自己看、自己想，所以借咱们的脑子借得不少。', '它出舱是借我的眼睛看的。那几秒别叫我干别的。'],
+  turret: ['图拉 · 兵工厂 · 批次 91-09 · 质检 谢苗', '一门小炮，加一只眼睛。来的是什么、什么颜色，它都要问站上那台计算机，所以它占算力。', '它打的每一发都是我在替它瞄。我一忙，它就慢。'],
+  aim: ['莫斯科 · 无线电技术所 · 批次 91-03 · 质检 鲍里斯', '一面雷达，替你盯住它朝的那一片。目标在哪儿它先算好，你的准星偏一点也咬得上。', '东方，这是给你配的眼镜。'],
+  armor: ['马格尼托哥尔斯克 · 钢厂 · 批次 91-07', '就是一块厚钢板。挡在哪一面，哪一面就少挨打。', '全站最老实的一件东西：不吃电，不顶嘴。'],
+  react: ['下塔吉尔 · 批次 91-05 · 质检 格里高利', '钢板里夹着炸药。弹片打上来，它先朝外炸，把后面跟着的一起掀掉。', '装的时候别敲它。'],
+  twin: ['列宁格勒 · 光学机械厂 · 批次 91-08 · 质检 薇拉', '一块半透半反的镜子，把一束激光分成两束。光是分出去了，电可一点没少花。', '一分为二，电表上是一加一。米拉算过。'],
+  lance: ['列宁格勒 · 光学机械厂 · 批次 91-02', '把光束收得更细。打厚的东西钻得深；打薄的东西，本来就够了。', '磨这块镜子的人在边上刻了名字。磨花了，认不出。'],
+  prism: ['莫斯科 · 光学所 · 批次 91-10 · 质检 鲍里斯', '导弹的壳会把颜色不对的激光反射掉。它先看一眼来的是什么颜色，再把你的镜片拧过去。看这一眼，是要算的。', '以后颜色我替你对。前几班你自己对得不坏。'],
+  cap: ['新西伯利亚 · 电容器厂 · 批次 91-06 · 质检 妮娜', '两只大电容。电先存在这儿，要用的时候一口气放出来。', '米拉最喜欢的一件：它让账面好看。'],
+  tank: ['萨马拉 · 批次 91-03 · 质检 安东', '太空里没有东西可蹬，船要挪地方，只能往反方向喷东西。罐子大，就喷得起。', '补给火箭每次都把它灌满，一克不少。'],
+  boost: ['沃罗涅日 · 发动机厂 · 批次 91-11 · 质检 安东', '一台小火箭，喷口朝外。它往左喷，船就往右走，所以装在左边，只帮你往右躲。', '想两边都快就得装两台，电也是两份。'],
+  core: ['泽列诺格勒 · 批次 91-01 · 磁芯存储', '多一台计算机，我们三个就多一间屋子。它慢，是因为每一位数都存在一颗小磁环里。', '我在里面住过。窄，但是暖和。'],
+  fgun: ['产地：见清单第 14 行 · 质检：自动', '它不借咱们的脑子，自己带了一个。那个脑子一直在后台算别的事，算力一紧，它先顾自己。', '产地栏写的是“清单第 14 行”。保密代号吧，他们连厂名都不敢印。'],
+  fcore: ['出厂 87 · 许可：须联网对时', '指甲盖大的一片，算得比咱们整个机柜都快。可它每隔一阵要找一台“服务器”对表，找不到就停下来等。', '出厂印的是 87。四年前他们就有这个了？情报处又睡着了。'],
+  fsail: ['装配：无人线 · 质检员：（空）', '它不喷推进剂，喷的是带电的气体，用电场加速。推得狠，电也吃得狠。', '质检栏是空的。他们的工人大概在罢工。'],
+  flens: ['出厂 89 · 保修至 99 · 保修方：已注销', '许多个小激光器排成一面，步调一致地一起打。合起来很亮，可每打一发都要重新对齐。', '保修方“已注销”。厂子倒了货还在卖，资本主义。'],
+};
+for (const k of Object.keys(MODS)) { MODS[k].cpu = COST[k][0]; MODS[k].pw = COST[k][1]; MODS[k].cls = CLASS[k]; MODS[k].tip = TIPS[k]; [MODS[k].plate, MODS[k].how, MODS[k].say] = LORE[k]; }
+export const COST_ZH = (m) => (m.fu ? '缴获 · ' : '') + (m === MODS.cap ? '不耗电 · 给母线加电 +2/+3/+4' : m === MODS.core || m === MODS.fcore ? `加算力上限 · 能源 ${m.pw}` : !m.cpu ? (m.pw ? `不占算力 · 能源 ${m.pw}` : '不占算力 · 不耗电') : `算力 ${m.cpu} · 能源 ${m.pw}`);
 export const MOD_IDS = Object.keys(MODS);
 const tbl = (a, l) => (l > 0 ? a[Math.min(3, l) - 1] : 0);
 
@@ -153,11 +178,11 @@ export class Loadout {
   // is this body-frame direction inside the module's cone?
   inArc(id, b) { const c = this.cover(id); if (!c) return false; const l = Math.hypot(b[0], b[1], b[2]) || 1; return Math.acos(Math.max(-1, Math.min(1, (b[0] * c.face[0] + b[1] * c.face[1] + b[2] * c.face[2]) / l))) < c.half; }
   // three modules to choose from: nothing already at level 3; what is owned comes up as an upgrade
-  offer(n = 3) {
+  offer(n = 3, noFu = false) {
     // nothing that plays the game for you early on: no auto-firing turret in the very first pick, and no prism (auto colour
     // match) until three modules are aboard — by then the player has switched phase by hand through at least two chapters
     const have = Object.keys(this.cur.own).length;
-    const pool = MOD_IDS.filter((id) => this.level(id) < 3 && !(id === 'prism' && have < 3) && !(id === 'turret' && have < 1) && !(MODS[id].fu && have < 2 && !this.level(id))), out = [];
+    const pool = MOD_IDS.filter((id) => this.level(id) < 3 && !(id === 'prism' && have < 3) && !(id === 'turret' && have < 1) && !(MODS[id].fu && (noFu || have < 2) && !this.level(id))), out = [];
     while (out.length < n && pool.length) out.push(pool.splice(Math.random() * pool.length | 0, 1)[0]);
     return out;
   }
