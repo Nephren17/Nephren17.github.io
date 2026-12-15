@@ -26,7 +26,7 @@ function art(c, kind, x, y, w, h, t) {
   } else if (kind === 'alice') {
     const fl = Math.max(0, Math.sin(t * 1.6)) ** 6; rays(cx, cy - 20, `rgba(255,255,255,${0.05 + 0.22 * fl})`);
     sat(c, cx, cy - 20, 62, t, { variant: 'intruder', line: '#ffffff', accent: '#ffffff', body: '#d8d2c4', panel: '#30405e', flash: fl > 0.8 });
-    big('36 525', cx, y + h - 70, 120, RD); big('单位：——', cx, y + h - 26, 30, DIM, FONT.gost);
+    big('584 400', cx, y + h - 70, 120, RD); big('单位：——', cx, y + h - 26, 30, DIM, FONT.gost);
   } else if (kind === 'star') {
     c.strokeStyle = 'rgba(233,220,192,0.13)'; c.lineWidth = 1; c.beginPath(); for (let i = 1; i < 10; i++) { c.moveTo(x + i * w / 10, y); c.lineTo(x + i * w / 10, y + h); c.moveTo(x, y + i * h / 8); c.lineTo(x + w, y + i * h / 8); } c.stroke();
     const ax = cx - 120, ay = cy + 30, bx = cx + 120, by = cy - 50;
@@ -76,17 +76,18 @@ function art(c, kind, x, y, w, h, t) {
 }
 
 export function taleScene(g, { k }) {
-  const TL = TALES[k]; let now = 0, i = 0, t0 = 0.6; const CPS = 34;
+  const TL = TALES[k]; let now = 0, i = 0, t0 = 0.6, spoke = -1; const CPS = 34;
+  const speak = () => { if (TL.ru && g.voice && spoke !== i) { spoke = i; g.voice.say(TL.ru[i], 'vostok'); } }, hush = () => { if (g.voice) g.voice.stop(); };
   const shown = () => Math.max(0, Math.floor((now - t0) * CPS));
   const step = () => {
     if (now < 0.5) return;
     if (shown() < TL.lines[i].length) { t0 = now - TL.lines[i].length / CPS; return; }
-    if (i < TL.lines.length - 1) { i++; t0 = now; g.audio.tick(); } else { g.audio.relay(false); sc.dur = now; }
+    if (i < TL.lines.length - 1) { i++; t0 = now; g.audio.tick(); } else { hush(); g.audio.relay(false); sc.dur = now; }
   };
   const sc = {
     dur: 1e9, fullUntil: 1e9, vn: true, events: [{ t: 0, fn: () => g.audio.relay(true), sfx: true }],
-    update(t) { const was = shown(); now = t; if (shown() > was && shown() <= TL.lines[i].length && shown() % 3 === 0) g.audio.tick(); },
-    key(code) { if (code === 'Enter' || code === 'Space') { step(); return true; } if (code === 'Escape') { g.audio.relay(false); sc.dur = now; return true; } return false; },
+    update(t) { const was = shown(); now = t; if (now >= t0) speak(); if (!TL.ru && shown() > was && shown() <= TL.lines[i].length && shown() % 3 === 0) g.audio.tick(); },
+    key(code) { if (code === 'Enter' || code === 'Space') { step(); return true; } if (code === 'Escape') { hush(); g.audio.relay(false); sc.dur = now; return true; } return false; },
     mouse(btn, down) { if (down) step(); },
     draw(c, t) {
       c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.textBaseline = 'alphabetic'; c.fillStyle = K; c.fillRect(0, 0, W, H);
@@ -109,5 +110,6 @@ export function taleScene(g, { k }) {
       c.textAlign = 'left'; c.restore();
     },
   };
+  sc.end = hush;
   return sc;
 }

@@ -6,6 +6,7 @@ import { CutsceneDirector } from './render/CutsceneDirector.js';
 import { drawCockpit } from './render/Cockpit.js';
 import { drawTitle, drawPointer } from './render/StoryScenes.js';
 import { PostPunkSynth } from './audio/PostPunkSynth.js';
+import { Voice } from './audio/Voice.js';
 import { CampaignManager, LAST_STAGE, FREE_STAGE, RUN_STAGE } from './game/CampaignManager.js';
 import { Loadout } from './game/Loadout.js';
 import { World } from './game/World.js';
@@ -38,6 +39,7 @@ const g = {
   body: new RigidBody6DOF(),
   audio: new PostPunkSynth(),
 };
+// g.voice = new Voice(g.audio);   // the home-made formant voice is switched off: it was not good enough. Tale.js speaks only when g.voice exists
 g.CORRIDOR = 50;
 // Difficulty only moves numbers — the story and the votes are the same on all three.
 //   spd: closing speed of everything inbound   dmg: hull damage taken   charge: laser recharge time   hit: damage a boss takes per hit

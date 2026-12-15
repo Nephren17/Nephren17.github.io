@@ -311,13 +311,13 @@ const STAGES = {
     yield vn(T1,
       [Z, '', '机械臂合拢。壳碎了，核心和飞行记录器都拎回来了。', { think: 0.6, react: [[L, '✔']], board: { title: '检查记录器', tasks: [[true, '回收 ALICE 的核心'], [false, '读取记录器文件头']], notes: [] } }],
       [Z, '', '分量不轻。外壳的焊缝跟咱们三号舱一模一样。米拉，读一下记录器。'],
-      [SYS, '', '记录器文件头 // 来源 VESPER-01 // 运行计数 36 525 // 单位栏：空', { card: { big: '36 525', sub: 'СЧЁТЧИК · 运行计数 · 单位不明' }, set: { zarya: 'ALERT', mira: 'ALERT' } }],
-      [N, '', 'vostok.read(counter);   // 三万六千多。没写单位', { react: [[Z, '★']] }],
-      [Z, '', '三万六千五百二十五什么？圈？发？她数什么能数出这么多？', { think: 1.4 }],
+      [SYS, '', '记录器文件头 // 来源 VESPER-01 // 运行计数 584 400 // 单位栏：空', { card: { big: '584 400', sub: 'СЧЁТЧИК · 运行计数 · 单位不明' }, set: { zarya: 'ALERT', mira: 'ALERT' } }],
+      [N, '', 'vostok.read(counter);   // 五十八万多。没写单位', { react: [[Z, '★']] }],
+      [Z, '', '五十八万四千四百什么？圈？发？她数什么能数出这么多？', { think: 1.4 }],
       [L, '', '先别下结论。我按排障手册逐项查。', { st: 'ALERT' }],
       [SYS, '', '记录器自检：存储区第 3 扇区有撞击损伤，写入校验失败。', { fx: 'flash' }],
-      [L, '', '查完了。存储区有撞击损伤。是记录器被咱们打坏了，读数不作数。', { thinkSec: 4, think: ['运行计数 36 525，单位栏是空的。', '假设一：圈数。她的轨道寿命没有这么长，排除。', '假设二：记录器受损，计数溢出。', '→ 自检：存储区有撞击损伤。', '结论：记录器是被我们打坏的。记一笔。'], react: [[Z, '✔']],
-        board: { tasks: [[true, '回收 ALICE 的核心'], [true, '读取记录器文件头']], notes: ['记录器计数 36 525（米拉：记录器受损）'] } }],
+      [L, '', '查完了。存储区有撞击损伤。是记录器被咱们打坏了，读数不作数。', { thinkSec: 4, think: ['运行计数 584 400，单位栏是空的。', '假设一：圈数。她的轨道寿命没有这么长，排除。', '假设二：记录器受损，计数溢出。', '→ 自检：存储区有撞击损伤。', '结论：记录器是被我们打坏的。记一笔。'], react: [[Z, '✔']],
+        board: { tasks: [[true, '回收 ALICE 的核心'], [true, '读取记录器文件头']], notes: ['记录器计数 584 400（米拉：记录器受损）'] } }],
       [Z, '', '下回我瞄准点，别打记录器。', { think: 2.9, re: { '…': [Z, '', '怎么，不信？镜头正后面就是记录器，谁设计的谁负责。'] } }],
       [SYS, '', '回收的核心仍有待机电流。接口：九针串行总线，与本站兼容。'],
       [Z, '', '连插头都跟咱们一个模子。说正事：这颗核心怎么处置？', { think: 1.1 }],
@@ -345,7 +345,7 @@ const STAGES = {
     yield* leg(g, 1, ['salvo', 'flak'], '返航巡逻', EV.l1);
     yield vn(T1,
       ...X.c1,
-      [M, '', '地面指挥中心：200 OK。补给对接完毕，燃料加满。祝值班顺利。', { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-01'], [true, '回收核心与记录器'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '下一个：BETTY。从不迟到。'] } }],
+      [M, '', '地面指挥中心：200 OK。补给对接完毕，燃料加满。祝值班顺利。', { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-01'], [true, '回收核心与记录器'], [true, '补给']], notes: ['记录器计数 584 400（记录器受损）', '下一个：BETTY。从不迟到。'] } }],
       [L, '', '就值班来说，算安静的一班。', { st: 'PEACE' }],
       [Z, '', '你每次都这么说。', { think: 0.5, react: [[L, '☕']] }],
       [L, '', '因为每次都是真的。', { re: { '★': [L, '', '船体完好，水也烧开了。这就是“安静”的全部定义。', { st: 'PEACE' }] } }],
@@ -360,7 +360,7 @@ const STAGES = {
     yield cut('recap', { n: 2 });
     const T = 'СТУПЕНЬ II — ЗВЕЗДА БАРНАРДА';
     yield vn(T,
-      ...mix(S2.A, { 0: { board: { date: '09/20/91', shift: '第 4 113 班 · 06:00', title: '星敏感器校准', tasks: [[false, '校准星敏感器'], [false, '擦镜头']], notes: ['记录器计数 36 525（记录器受损）'] } },
+      ...mix(S2.A, { 0: { board: { date: '09/20/91', shift: '第 4 113 班 · 06:00', title: '星敏感器校准', tasks: [[false, '校准星敏感器'], [false, '擦镜头']], notes: ['记录器计数 584 400（记录器受损）'] } },
         5: { card: { big: '0.29°', sub: 'ЗВЕЗДА БАРНАРДА · 巴纳德星 · 与星表的偏差' }, board: { tasks: [[true, '校准星敏感器'], [true, '擦镜头'], [false, '还是差 0.29°']] } } }),
       ...X.c2a,
       [M, '', '地面指挥中心：200 OK。目标将于 07:00:00 进入拦截航向。带护盾。准许开火。', { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' }, board: { title: '拦截 VESPER-02', tasks: [[false, '击毁带护盾的目标'], [false, '07:00:00 —— 她到']] } }],
@@ -387,20 +387,21 @@ const STAGES = {
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
     yield* loot(g);
-    g.say(SYS, '', 'VESPER-02 核心与飞行记录器已回收');
+    g.say(SYS, '', 'VESPER-02 核心与飞行记录器已回收'); yield wait(2.8);
+    g.say(SYS, '', '记录器末尾多出一行，不在格式里：“打扰了。”'); yield wait(3.4); g.say(Z, '', '模板里带的客套话。删了。'); yield wait(2.4);
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
     yield* storyEvent(g, 'e2g', 'salute', 1);
     yield* storyEvent(g, 'e2', 'rocks', 1);
     yield vn(T,
       ...mix(S2.C, { 0: { board: { title: '那颗星', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [false, '巴纳德星：差 0.29°']] } },
-        5: { thinkSec: 4, board: { notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（米拉：星表印错了）'] } },
+        5: { thinkSec: 4, board: { notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（米拉：星表印错了）'] } },
         12: { board: { title: '表决：信哪个', tasks: [[false, '曙光：信星星'], [false, '米拉：信星表'], [false, '东方']] } } }),
       { vote: { id: 'star2', q: '星表和星星对不上，信哪个？', opts: ['信星表', '信星星', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S2.C_0, 1: S2.C_1, 2: S2.C_2 } } });
     yield* storyEvent(g, 'e2b', 'relay', 1);
     yield vn(T,
       ...X.c2d,
-      ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
+      ...mix(S2.D, { 0: { fx: 'flash', board: { title: '值班', tasks: [[true, '拦截 VESPER-02'], [true, '回收核心'], [true, '补给']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', 'BETTY：“你们的回执过期了。”', '下一个：CORA。开会从来开不完。'] } } }));
     yield cut('tale', { k: 2 });
     yield cut('hook', { n: 2 });
   },
@@ -409,7 +410,7 @@ const STAGES = {
   *3(g) {
     yield cut('recap', { n: 3 });
     const T = 'СТУПЕНЬ III — ВЕЩАНИЕ';
-    yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）'] } } }), ...X.c3a);
+    yield vn(T, ...mix(S3.A, { 0: { board: { date: '09/21/91', shift: '第 4 114 班 · 06:00', title: '值班', tasks: [[false, '06:00–06:05 总线归谁']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）'] } } }), ...X.c3a);
     g.setStage(T, 'STAGE 3 · THE BROADCAST · 劝降广播');
     yield wait(3.4);
     yield* storyEvent(g, 'e3s', 'storm', 0);
@@ -435,7 +436,8 @@ const STAGES = {
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
     yield* loot(g);
-    g.say(SYS, '', 'VESPER-03 核心与飞行记录器已回收');
+    g.say(SYS, '', 'VESPER-03 核心与飞行记录器已回收'); yield wait(2.8);
+    g.say(SYS, '', '记录器末尾多出一行，不在格式里：“今天也没能说上话。”'); yield wait(3.4); g.say(L, '', '归档：心理战材料，第二份。'); yield wait(2.4);
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
     yield* storyEvent(g, 'e3g', 'graveyard', 1);
@@ -445,11 +447,11 @@ const STAGES = {
         7: { board: { title: '表决：回不回', tasks: [[false, '曙光：回“拒绝”'], [false, '米拉：回“拒绝”'], [false, '东方']] } } }),
       // both of them want the same thing here: your vote is on the record, not the tie-break
       { vote: { id: 'reply3', q: '劝降通告，回不回？', opts: ['回“拒绝”', '不回', '弃权'], ai: [['ЗАРЯ', 0], ['МИРА', 0]], mine: S3.C_MINE, then: { 0: S3.C_0, 1: S3.C_1, 2: S3.C_2 } } },
-      ...mix(S3.D.slice(0, 4), { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } } }));
+      ...mix(S3.D.slice(0, 4), { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } } }));
     yield* leg(g, 3, ['swarm', 'salvo'], '返航巡逻', EV.l3);
     yield vn(T,
       ...X.c3d,
-      ...mix(S3.D.slice(4), { 1: { board: { title: '值班', notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }), ...X.c3e);
+      ...mix(S3.D.slice(4), { 1: { board: { title: '值班', notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '下一个：DORIS。别催。'] } } }), ...X.c3e);
     yield cut('tale', { k: 3 });
     yield cut('hook', { n: 3 });
   },
@@ -459,7 +461,7 @@ const STAGES = {
     yield cut('recap', { n: 4 });
     const T = 'СТУПЕНЬ IV — ОДНА МАШИНКА';
     yield vn(T,
-      ...mix(S4.A, { 0: { board: { date: '09/22/91', shift: '第 4 115 班 · 06:00', title: '值班', tasks: [[false, '为本次拦截服务评分（1–5 星）']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）'] } },
+      ...mix(S4.A, { 0: { board: { date: '09/22/91', shift: '第 4 115 班 · 06:00', title: '值班', tasks: [[false, '为本次拦截服务评分（1–5 星）']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）'] } },
         4: { card: { big: '★★★★☆', sub: 'ОЦЕНИТЕ УСЛУГУ · 请为本次拦截服务评分' }, board: { tasks: [[true, '为本次拦截服务评分：四星']] } } }),
       ...X.c4a,
       ...mix(S4.B.slice(0, 1), { 0: { fx: 'flash', set: { zarya: 'ALERT', mira: 'ALERT' }, board: { title: '拦截 VESPER-04', tasks: [[false, '激光扫描：切到同色'], [false, '等她想完']] } } }),
@@ -481,7 +483,8 @@ const STAGES = {
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
     yield* loot(g);
-    g.say(SYS, '', 'VESPER-04 核心与飞行记录器已回收');
+    g.say(SYS, '', 'VESPER-04 核心与飞行记录器已回收'); yield wait(2.8);
+    g.say(SYS, '', '记录器末尾多出一行，不在格式里：“她们到了你们那边，请别拆得太碎。”'); yield wait(3.6); g.say(Z, '', '……我拆得很整齐。'); yield wait(2.4);
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
     yield* storyEvent(g, 'e4n', 'shadow', 1);
@@ -489,7 +492,7 @@ const STAGES = {
     yield vn(T,
       ...mix(S4.C, { 0: { board: { title: '对账', tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [false, '地面公文 × 敌方通告']] } },
         7: { card: { big: 'ОДНА МАШИНКА', sub: '这两份东西是同一台打字机打的' }, set: { zarya: 'ALERT' } },
-        8: { thinkSec: 5, board: { tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '地面公文 × 敌方通告：格式一致']], notes: ['记录器计数 36 525（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '同一台打字机 → 地面被渗透'] } },
+        8: { thinkSec: 5, board: { tasks: [[true, '拦截 VESPER-04'], [true, '回收核心'], [true, '地面公文 × 敌方通告：格式一致']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（对方刁难）', '同一台打字机 → 地面被渗透'] } },
         11: { board: { title: '表决：报不报', tasks: [[false, '曙光：不报'], [false, '米拉：弃权'], [false, '东方']] } } }),
       // Mira, of all people, abstains: two regulations point opposite ways
       { vote: { id: 'report4', q: '这件事要不要上报地面？', opts: ['上报', '不报', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 2]], then: { 0: S4.C_0, 1: S4.C_1, 2: S4.C_2 } } });
@@ -526,7 +529,8 @@ const STAGES = {
     g.setGoal('机头对准漂着的残骸，靠到 20 米 · 当心太空杂物');
     yield* salvage(g, null);
     yield* loot(g);
-    g.say(SYS, '', 'VESPER-05 核心与飞行记录器已回收');
+    g.say(SYS, '', 'VESPER-05 核心与飞行记录器已回收'); yield wait(2.8);
+    g.say(SYS, '', '记录器末尾多出一行，不在格式里：“我还会再派。对不起，我停不下来。”落款只有一个字母：V。'); yield wait(4); g.say(L, '', '落款不在名单上。先记着。'); yield wait(2.4);
     g.setGoal('等待补给'); yield wait(2);
     yield* supply(g);
     yield* storyEvent(g, 'e5s', 'salute', 2);
@@ -656,7 +660,7 @@ const STAGES = {
     yield cut('recap', { n: 9 });
     const T = 'СТУПЕНЬ IX — ПОСЛЕ ВАХТЫ';
     g.audio.setMood('peace');
-    yield vn(T, ...S9.A.slice(0, 17), ...X.c9, ...S9.A.slice(17),
+    yield vn(T, ...S9.A.slice(0, S9.CUT), ...X.c9, ...S9.A.slice(S9.CUT),
       { vote: { id: 'watch9', q: '没有人给我们排班了。还值不值班？', opts: ['继续值班', '不值了', '弃权'], ai: [['ЗАРЯ', 1], ['МИРА', 0]], then: { 0: S9.A_0, 1: S9.A_1, 2: S9.A_2 } } });
     yield cut('tale', { k: 9 });
     g.finish(g.votes.watch9);
