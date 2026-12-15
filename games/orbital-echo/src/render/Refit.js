@@ -23,16 +23,45 @@ const inR = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.
 const icon = (c, id, cx, cy, sz, spin) => drawModule(c, id, cx, cy, sz * 9, spin);
 const FIT_ZH = (m) => (m.fit.includes('nose') ? '装在前面的挂点' : m.fit.includes('port') ? '装在左桅 / 右桅 / 背部 / 腹部 · 装哪边就往另一边推' : '装在尾舱') + (m.arc ? ' · 只管朝向的那一片' : '');
 
-// ---- pick one of what came out of the wreck (or, before the first sortie, one of three from the station's store) ----
+// ---- one card: the thing itself, its name, what it costs as pips, one line of what it does ----
+function pips(c, x, y, n, col, label) { T(c, label, x, y + 15, 19, DIM); for (let i = 0; i < Math.max(n, 0); i++) { c.fillStyle = col; c.fillRect(x + 50 + i * 20, y, 15, 18); } if (!n) T(c, '0', x + 50, y + 15, 19, DIM); }
+function card(c, g, id, r, on, t, n, dim) {
+  const m = MODS[id], lv = g.gear.level(id), cx = r.x + r.w / 2;
+  c.globalAlpha = dim ? 0.25 : 1;
+  c.fillStyle = on ? 'rgba(255,200,120,0.14)' : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h);
+  c.strokeStyle = on ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 6 : 2; c.strokeRect(r.x, r.y, r.w, r.h);
+  { const py0 = r.y + 150, gr = c.createRadialGradient(cx, py0, 0, cx, py0, 190); gr.addColorStop(0, hexA(m.col, on ? 0.3 : 0.14)); gr.addColorStop(1, hexA(m.col, 0)); c.fillStyle = gr; c.fillRect(r.x + 4, r.y + 4, r.w - 8, 300);
+    c.strokeStyle = hexA(m.col, on ? 0.7 : 0.3); c.lineWidth = 5; c.setLineDash([4, 14]); c.lineDashOffset = -t * (on ? 30 : 8); c.beginPath(); c.ellipse(cx, py0 + 84, 150, 26, 0, 0, 7); c.stroke(); c.setLineDash([]); }
+  icon(c, id, cx, r.y + 150, on ? 76 : 66, t * (on ? 0.9 : 0.3) + n);
+  T(c, m.zh, cx, r.y + 322, 48, on ? '#ffffff' : CR, 'center', FONT.gost, '700');
+  { const tag = (lv ? `升级 Lv${lv} → ${lv + 1}` : '新装备') + (m.fu ? ' · 缴获' : ''), key = m.active ? '按键触发' : '一直生效';
+    T(c, tag, cx - 12, r.y + 362, 24, lv ? '#5dff7a' : AM, 'right', FONT.gost, '700'); T(c, key, cx + 12, r.y + 362, 24, m.active ? '#ff6a50' : DIM, 'left'); }
+  pips(c, r.x + 40, r.y + 388, m.cpu || 0, '#9fd8ff', '算力'); pips(c, r.x + r.w / 2 + 10, r.y + 388, m.pw || 0, '#ffc878', '能源');
+  c.font = `500 24px ${FONT.gost}`; c.fillStyle = CR; c.textAlign = 'left';
+  wrap(c, m.desc(Math.min(3, lv + 1)), r.w - 56).slice(0, 4).forEach((ln, k) => c.fillText(ln, r.x + 28, r.y + 450 + k * 31));
+  c.globalAlpha = 1;
+}
+// ---- what came out of the wreck goes on the table. One thing: take it. Two or three: the mechanic and the purser each back one,
+//      the navigator has the last word — and whoever he sides with puts in something extra. Before the first sortie: three from the store. ----
+const SEAT = { Z: ['曙光', '#9fd8ff'], L: ['米拉', '#ffc878'], N: ['东方', '#5dff7a'] };
 export function lootScene(g, p = {}) {
   const gear = g.gear, haul = !p.first && g.haul ? g.haul.filter((id) => gear.level(id) < 3) : [], stock = !p.first && !haul.length;
   const offer = haul.length ? haul : gear.offer(p.first ? 3 : 1, true); g.haul = null;
-  let now = 0, i = offer.length > 2 ? 1 : 0, rects = [], took = null;
-  const cw = 540, gap = 30, x0 = (W - offer.length * cw - (offer.length - 1) * gap) / 2, y0 = 236, ch = 700;
-  const head = p.first ? '出发前从库房领一件 · 三选一' : stock ? '残骸里没带回装备 · 米拉从库房批了一件' : offer.length === 1 ? '拆出来一件能用的' : `拆出来 ${offer.length} 件 · 工时只够装好一件，剩下的拆成零件`;
+  const vote = haul.length >= 2, votes = {}, why = {};
+  if (vote) {                                    // she wants the interesting one; she wants the one the books can carry. They never agree
+    const zs = (id) => (MODS[id].fu ? 4 : 0) + (MODS[id].active ? 2 : 0) + (MODS[id].cpu || 0) + (MODS[id].pw || 0), ls = (id) => (gear.level(id) ? -3 : 0) + (MODS[id].cpu || 0) + (MODS[id].pw || 0);
+    const z = offer.reduce((a, id) => (zs(id) > zs(a) ? id : a)), l = offer.filter((id) => id !== z).reduce((a, id) => (ls(id) < ls(a) ? id : a));
+    votes.Z = offer.indexOf(z); votes.L = offer.indexOf(l);
+    why.Z = MODS[z].fu ? '缴获的。我想拆开看看。' : MODS[z].active ? '能按键放的，劲大。' : '这个最结实。';
+    why.L = gear.level(l) ? '升级不占新格子。' : !(MODS[l].cpu || MODS[l].pw) ? '不吃电，账好记。' : '三样里它最省。';
+  }
+  let now = 0, i = offer.length > 2 ? 1 : 0, rects = [], took = null, res = '';
+  const cw = 520, gap = 34, x0 = (W - offer.length * cw - (offer.length - 1) * gap) / 2, y0 = 210, ch = 560;
+  const head = p.first ? '库房 · 领一件' : stock ? '没拆出装备 · 库房补一件' : vote ? '表决 · 装哪一件' : '拆出来一件';
   const sc = {
     dur: offer.length ? 1e9 : 0.01, fullUntil: 1e9, vn: true, noSkip: true, events: [S(0, () => g.audio.relay(true))],
-    update(t) { now = t; if (took && t - took.t > 0.7) sc.dur = t; },
+    voting: () => vote && !took,
+    update(t) { now = t; if (took && t - took.t > (vote ? 2.4 : 0.7)) sc.dur = t; },
     key(code) {
       if (took) return true;
       if (code === 'ArrowLeft' || code === 'KeyA') { i = (i + offer.length - 1) % offer.length; g.audio.tick(); return true; }
@@ -44,44 +73,38 @@ export function lootScene(g, p = {}) {
     draw(c, t) {
       full(c);
       stripes(c, 0, 40, W, 24, t * 40, RD);
-      T(c, 'ТРОФЕИ', 100, 190, 120, CR, 'left', IMP, '400');
-      T(c, head, 600, 180, 40, AM);
+      T(c, 'ТРОФЕИ', 100, 170, 100, CR, 'left', IMP, '400');
+      T(c, head, 560, 160, 44, AM, 'left', FONT.gost, '700');
       rects = [];
       const [mx, my] = bend(g), hov = g.time - (g.mseen || -9) < 0.15;
       offer.forEach((id, n) => {
-        const m = MODS[id], r = { i: n, x: x0 + n * (cw + gap), y: y0, w: cw, h: ch }, lv = gear.level(id); rects.push(r);
+        const r = { i: n, x: x0 + n * (cw + gap), y: y0, w: cw, h: ch }; rects.push(r);
         if (!took && hov && inR(r, mx, my) && i !== n) { i = n; g.audio.tick(); }
-        const on = i === n, gone = took && took.i !== n;
-        c.globalAlpha = gone ? 0.25 : 1;
-        c.fillStyle = on ? 'rgba(255,200,120,0.14)' : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h);
-        c.strokeStyle = on ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 6 : 2; c.strokeRect(r.x, r.y, r.w, r.h);
-        c.fillStyle = m.active ? RD : 'rgba(233,220,192,0.16)'; c.fillRect(r.x, r.y, r.w, 46);
-        T(c, m.active ? '主动装备 · 按键触发' : '被动装备 · 一直生效', r.x + 20, r.y + 33, 24, m.active ? K : CR);
-        T(c, '铭牌：' + m.plate, r.x + r.w / 2, r.y + 76, 20, m.fu ? '#5ae6ff' : DIM, 'center');
-        { const px0 = r.x + r.w / 2, py0 = r.y + 184;                                    // a lit turntable under the thing
-          const gr = c.createRadialGradient(px0, py0, 0, px0, py0, 190); gr.addColorStop(0, hexA(m.col, on ? 0.3 : 0.14)); gr.addColorStop(1, hexA(m.col, 0)); c.fillStyle = gr; c.fillRect(r.x + 4, r.y + 84, r.w - 8, 230);
-          c.strokeStyle = hexA(m.col, on ? 0.7 : 0.3); c.lineWidth = 2; c.beginPath(); c.ellipse(px0, py0 + 84, 170, 30, 0, 0, 7); c.stroke();
-          c.lineWidth = 5; c.setLineDash([4, 14]); c.lineDashOffset = -t * (on ? 30 : 8); c.beginPath(); c.ellipse(px0, py0 + 84, 150, 26, 0, 0, 7); c.stroke(); c.setLineDash([]);
-          c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.ellipse(px0, py0 + 84, 110, 18, 0, 0, 7); c.fill(); }
-        icon(c, id, r.x + r.w / 2, r.y + 184, on ? 76 : 66, t * (on ? 0.9 : 0.3) + n);
-        T(c, m.zh, r.x + r.w / 2, r.y + 356, 50, on ? '#ffffff' : CR, 'center', FONT.gost, '700');
-        T(c, m.ru + '　·　' + (lv ? `升级 Lv ${lv} → ${lv + 1}` : '新装备'), r.x + r.w / 2, r.y + 394, 24, lv ? '#5dff7a' : AM, 'center', FONT.mono, '400');
-        T(c, FIT_ZH(m), r.x + r.w / 2, r.y + 428, 21, DIM, 'center');
-        T(c, COST_ZH(m), r.x + r.w / 2, r.y + 458, 22, AM, 'center');
-        c.font = `500 25px ${FONT.gost}`; c.fillStyle = CR; c.textAlign = 'left';
-        let yy = r.y + 500; for (const ln of wrap(c, m.desc(Math.min(3, lv + 1)), cw - 56)) { c.fillText(ln, r.x + 28, yy); yy += 31; }
-        c.fillStyle = 'rgba(233,220,192,0.2)'; c.fillRect(r.x + 28, yy - 12, cw - 56, 1); yy += 18;
-        c.font = `500 21px ${FONT.gost}`; c.fillStyle = 'rgba(233,220,192,0.72)';                 // how it works, in plain words
-        for (const ln of wrap(c, '原理：' + m.how, cw - 56).slice(0, 4)) { c.fillText(ln, r.x + 28, yy); yy += 27; }
-        c.globalAlpha = 1;
+        card(c, g, id, r, i === n, t, n, took && took.i !== n);
+        if (!vote) return;                                                       // the ballots under each card
+        let k = 0; for (const who of ['Z', 'L', 'N']) {
+          const at = who === 'N' ? (took ? took.i : i) : votes[who]; if (at !== n) continue;
+          const [nm, col] = SEAT[who], yy = y0 + ch + 22 + k * 62, show = who === 'N' ? 1 : Math.min(1, Math.max(0, t * 1.5 - (who === 'L' ? 0.9 : 0.3))); k++;
+          c.globalAlpha = show * (who === 'N' && !took ? 0.45 + 0.25 * Math.sin(t * 6) : 1);
+          c.fillStyle = col; c.fillRect(r.x, yy, 96, 50); T(c, nm, r.x + 48, yy + 35, 28, K, 'center', FONT.gost, '700');
+          T(c, who === 'N' ? (took ? '就这个。' : '……') : why[who], r.x + 112, yy + 35, 27, '#ffffff'); c.globalAlpha = 1;
+        }
       });
-      if (offer[i]) T(c, '曙光：“' + MODS[offer[i]].say + '”', W / 2, 978, 28, '#ffffff', 'center');
-      T(c, '← → 选择　　回车或点击拿走　　拿到以后在改装舱里决定装在哪一侧', W / 2, 1016, 22, 'rgba(233,220,192,0.6)', 'center');
+      if (took && res) { c.fillStyle = 'rgba(8,5,6,0.92)'; c.fillRect(0, 960, W, 64); T(c, res, W / 2, 1002, 32, AM, 'center', FONT.gost, '700'); }
+      else T(c, vote ? '你是第三票 · 点一件 · 跟谁一边，谁就多出一份力' : '点击或回车：拿走', W / 2, 1004, 24, 'rgba(233,220,192,0.7)', 'center');
       stripes(c, 0, H - 44, W, 24, -t * 40, RD);
       c.textAlign = 'left'; c.restore();
     },
   };
-  function go() { took = { i, t: now }; gear.take(offer[i]); if (haul.length > 1) g.scrap = Math.min(3, (g.scrap || 0) + haul.length - 1); g.audio.relay(true); g.audio.sweep(0.4, 400, 1600, 0.08); }
+  function go() {
+    took = { i, t: now }; gear.take(offer[i]); if (haul.length > 1) g.scrap = Math.min(3, (g.scrap || 0) + haul.length - 1);
+    if (vote) {
+      if (votes.Z === i) { g.hull = Math.min(100, (g.hull || 0) + 15); res = '二比一 · 曙光亲手装，顺手补了船壳：船体 +15'; }
+      else if (votes.L === i) { g.scrap = Math.min(3, (g.scrap || 0) + 1); res = '二比一 · 米拉省下工时：探针 +1'; }
+      else res = '一比一比一 · 按规矩，导航说了算';
+    }
+    g.audio.relay(true); g.audio.sweep(0.4, 400, 1600, 0.08);
+  }
   sc.end = () => { if (!took && offer.length) gear.take(offer[i]); };     // skipped with N: you get the one that was highlighted
   return sc;
 }
@@ -103,8 +126,8 @@ export function refitScene(g) {
   function apply() {
     const L = list(), id = L[cur];
     if (id === null) return done();
-    if (gear.cur.slots[slot] === id) { gear.unmount(slot); g.audio.tick(); return; }       // the same one again: take it off
-    if (!gear.fits(id, slot)) { const to = SLOTS.findIndex((sl, k) => gear.fits(id, k) && !gear.cur.slots[k]); msg = `${MODS[id].zh}装不到${SLOTS[slot].zh}：${FIT_ZH(MODS[id])}`; msgT = now; g.audio.tick(); if (to >= 0) slot = to; return; }
+    { const at = gear.slotOf(id); if (at >= 0) { gear.unmount(at); slot = at; g.audio.tick(); return; } }       // already on: take it off
+    if (!gear.fits(id, slot) || gear.cur.slots[slot]) { const to = SLOTS.findIndex((sl, k) => k < gear.nSlots && gear.fits(id, k) && !gear.cur.slots[k]); if (to >= 0) slot = to; else if (!gear.fits(id, slot)) { msg = `${MODS[id].zh}：${FIT_ZH(MODS[id])}，那里没有空位了`; msgT = now; g.audio.tick(); return; } }
     gear.mount(id, slot); g.audio.relay(false);
   }
   // the cone a hardpoint looks into, as a translucent fan in the 3-D view
@@ -151,7 +174,7 @@ export function refitScene(g) {
       full(c);
       stripes(c, 0, 40, W, 24, t * 40, RD);
       T(c, 'ПЕРЕОБОРУДОВАНИЕ', 60, 132, 76, CR, 'left', IMP, '400');
-      T(c, '改装 · 装在哪一侧、装多少，你定', 720, 124, 32, AM);
+      T(c, '改装', 720, 124, 44, AM, 'left', FONT.gost, '700');
       const L = list(); if (cur >= L.length) cur = L.length - 1; const cid = L[cur];
       // the ship
       c.fillStyle = '#080506'; c.fillRect(VX, VY, VW, VH); c.strokeStyle = 'rgba(233,220,192,0.35)'; c.lineWidth = 2; c.strokeRect(VX, VY, VW, VH);
@@ -170,7 +193,7 @@ export function refitScene(g) {
         const v = cm.rot(sub([s.p[0] + s.out[0] * 1.5, s.p[1] + s.out[1] * 1.5, s.p[2] + s.out[2] * 1.5], cm.pos)); if (v[2] < 1) return;
         const x = cx + F * v[0] / v[2], y = cy - F * v[1] / v[2], on = n === slot, id = gear.cur.slots[n], ok = !cid || gear.fits(cid, n); pts.push({ i: n, x, y });
         c.globalAlpha = ok ? 1 : 0.35;
-        c.fillStyle = on ? AM : K; c.strokeStyle = on ? '#ffffff' : id ? MODS[id].col : AM; c.lineWidth = on ? 3 : 2; c.beginPath(); c.arc(x, y, on ? 20 + 3 * Math.sin(t * 6) : 15, 0, 7); c.fill(); c.stroke();
+        { const free = !id && cid && ok && gear.slotOf(cid) < 0; c.fillStyle = on ? AM : free ? 'rgba(93,255,122,' + (0.25 + 0.2 * Math.sin(t * 5)) + ')' : K; c.strokeStyle = on ? '#ffffff' : free ? '#5dff7a' : id ? MODS[id].col : AM; } c.lineWidth = on ? 3 : 2; c.beginPath(); c.arc(x, y, on ? 20 + 3 * Math.sin(t * 6) : 15, 0, 7); c.fill(); c.stroke();
         T(c, String(n + 1), x, y + 8, 22, on ? K : AM, 'center', FONT.mono, '700');
         if (on) { const tx = s.zh + (s.dir ? '（管' + s.dir + '）' : '') + ' · ' + (id ? MODS[id].zh : '空'); c.font = `700 24px ${FONT.gost}`; const tw = c.measureText(tx).width + 20; c.fillStyle = 'rgba(8,5,6,0.85)'; c.fillRect(x - tw / 2, y - 62, tw, 34); T(c, tx, x, y - 37, 24, '#ffffff', 'center', FONT.gost, '700'); }
         c.globalAlpha = 1;
@@ -205,10 +228,9 @@ export function refitScene(g) {
         c.strokeStyle = 'rgba(11,7,6,0.9)'; c.lineWidth = 10; rr(ix - 3, iy - 3, iw + 6, ih + 6, 30); c.stroke();
         c.strokeStyle = 'rgba(233,220,192,0.6)'; c.lineWidth = 2; rr(ix - 8, iy - 8, iw + 16, ih + 16, 34); c.stroke(); rr(ix, iy, iw, ih, 28); c.stroke();
         c.fillStyle = CR; for (const [bx, by] of [[ix - 1, iy - 1], [ix + iw + 1, iy - 1], [ix - 1, iy + ih + 1], [ix + iw + 1, iy + ih + 1]]) { c.beginPath(); c.arc(bx, by, 3.2, 0, 7); c.fill(); }   // four rivets
-        T(c, '从驾驶位看出去 · 亮的那一片有模块在管', ix + iw, iy - 20, 19, AM, 'right');
+        T(c, '驾驶位视野', ix + iw, iy - 20, 19, AM, 'right');
       }
       c.restore();
-      T(c, '按住鼠标拖动：转动船体　　点圆圈或按数字键：选挂点', VX + 16, VY + VH - 18, 22, DIM);
       // the hardpoints and the modules
       rects = [];
       const px = 1220, pw = 640;
@@ -226,36 +248,36 @@ export function refitScene(g) {
         c.fillStyle = on ? 'rgba(255,200,120,0.18)' : '#120c09'; c.fillRect(px, y, pw, sh - 4); if (on) { c.fillStyle = RD; c.fillRect(px, y, 8, sh - 4); }
         const ty = y + sh / 2 + 6, fs = sh > 40 ? 25 : 22;
         T(c, `${n + 1}  ${s.zh}`, px + 22, ty, fs, on ? '#ffffff' : s.ext ? '#5ae6ff' : CR, 'left', FONT.gost, '700');
-        T(c, s.dir ? '管' + s.dir : '不分方向', px + 172, ty, 19, DIM);
-        T(c, id ? `${MODS[id].zh}  Lv${gear.level(id)}` : '—— 空 ——', px + 270, ty, fs, id ? (MODS[id].fu ? '#5ae6ff' : CR) : DIM);
+        T(c, id ? MODS[id].zh : '空', px + 200, ty, fs, id ? (MODS[id].fu ? '#5ae6ff' : CR) : DIM);
         const ai = id ? gear.actives.indexOf(id) : -1; if (ai >= 0) T(c, 'FG'[ai] + ' 键', px + pw - 16, ty, 23, AM, 'right', FONT.mono, '700');
         c.globalAlpha = 1;
       });
-      const y1 = 574;
+      const y1 = 560;
       T(c, '装备', px, y1 - 14, 30, AM, 'left', FONT.gost, '700');
-      T(c, '点一下：装到选中的挂点 · 再点一下：卸下', px + pw, y1 - 14, 20, DIM, 'right');
-      const rh = 41, nm = L.length - 1, win = 6, top = Math.max(0, Math.min(nm - win, cur - 3));       // seven rows; the list scrolls with the highlight
+      const tw = 206, th = 84, nm = L.length - 1, win = 3, top = Math.max(0, Math.min(Math.ceil(nm / 3) - win, Math.floor(cur / 3) - 1));       // tiles, three to a row; the grid scrolls with the highlight
       L.forEach((id, n) => {
-        if (id === null || n < top || n >= top + win) return;
-        const m = MODS[id], y = y1 + (n - top) * rh, on = n === cur, at = gear.slotOf(id), ok = gear.fits(id, slot); rects.push({ row: n, x: px, y, w: pw, h: rh - 4 });
-        c.fillStyle = on ? 'rgba(255,200,120,0.18)' : '#120c09'; c.fillRect(px, y, pw, rh - 4); if (on) { c.fillStyle = RD; c.fillRect(px, y, 8, rh - 4); }
-        const ty = y + rh / 2 + 6;
-        T(c, m.zh, px + 22, ty, 23, on ? '#ffffff' : ok ? (m.fu ? '#5ae6ff' : CR) : DIM, 'left', FONT.gost, '700');
-        T(c, `Lv${gear.level(id)}${m.active ? ' · 主动' : ''}${m.arc ? ' · 分方向' : ''} · ${!m.cpu && !m.pw ? '不耗电' : (m.cpu ? '算力' + m.cpu + ' ' : '') + '电' + m.pw}`, px + 204, ty, 18, at >= 0 ? DIM : 'rgba(255,200,120,0.75)');
-        T(c, at >= 0 ? '已装：' + SLOTS[at].zh : '在仓库', px + pw - 16, ty, 20, at >= 0 ? AM : DIM, 'right');
+        const row = Math.floor(n / 3); if (id === null || row < top || row >= top + win) return;
+        const m = MODS[id], x = px + (n % 3) * (tw + 11), y = y1 + (row - top) * (th + 8), on = n === cur, at = gear.slotOf(id); rects.push({ row: n, x, y, w: tw, h: th });
+        c.fillStyle = on ? 'rgba(255,200,120,0.2)' : '#120c09'; c.fillRect(x, y, tw, th); c.strokeStyle = on ? '#ffffff' : at >= 0 ? AM : 'rgba(233,220,192,0.25)'; c.lineWidth = on ? 3 : at >= 0 ? 2 : 1; c.strokeRect(x, y, tw, th);
+        icon(c, id, x + 40, y + 40, 20, t * (on ? 0.9 : 0.2) + n);
+        T(c, m.zh, x + 78, y + 32, 21, on ? '#ffffff' : m.fu ? '#5ae6ff' : CR, 'left', FONT.gost, '700');
+        T(c, 'Lv' + gear.level(id), x + 78, y + 56, 16, DIM, 'left', FONT.mono, '400');
+        for (let k = 0; k < (m.cpu || 0); k++) { c.fillStyle = '#9fd8ff'; c.fillRect(x + 112 + k * 11, y + 45, 8, 11); }
+        for (let k = 0; k < (m.pw || 0); k++) { c.fillStyle = '#ffc878'; c.fillRect(x + 112 + k * 11, y + 62, 8, 11); }
+        if (at >= 0) { c.fillStyle = AM; c.beginPath(); c.arc(x + tw - 20, y + th - 20, 14, 0, 7); c.fill(); T(c, String(at + 1), x + tw - 20, y + th - 13, 19, K, 'center', FONT.mono, '700'); }
+        const ai = gear.actives.indexOf(id); if (ai >= 0) T(c, 'FG'[ai], x + tw - 50, y + th - 12, 22, '#ff6a50', 'center', FONT.mono, '700');
       });
-      if (nm > win) T(c, `${top ? '▲ ' : ''}${Math.min(nm, top + win)}/${nm}${top + win < nm ? ' ▼' : ''}`, px + pw, y1 + win * rh + 12, 18, DIM, 'right');
-      if (L.length === 1) T(c, '还没有装备。打掉 Boss、回收残骸后会有。', px + 22, y1 + 30, 24, DIM);
-      { c.textAlign = 'left';                                                             // the nameplate, what it does, and what Zarya makes of it
-        if (now - msgT < 3) { c.font = `500 21px ${FONT.gost}`; c.fillStyle = RD; wrap(c, msg, pw).slice(0, 2).forEach((ln, k) => c.fillText(ln, px, 872 + k * 28)); }
-        else if (cid) { const m = MODS[cid], fit = gear.fits(cid, slot);
-          T(c, '铭牌：' + m.plate, px, 846, 19, m.fu ? '#5ae6ff' : AM);
-          c.font = `500 21px ${FONT.gost}`; c.fillStyle = CR; wrap(c, (fit ? (m.arc ? `装在${SLOTS[slot].zh}（管${SLOTS[slot].dir}）：` : '') : `【${SLOTS[slot].zh}装不了】`) + m.desc(Math.max(1, gear.level(cid))), pw).slice(0, 2).forEach((ln, k) => c.fillText(ln, px, 874 + k * 26));
-          c.font = `500 19px ${FONT.gost}`; c.fillStyle = 'rgba(233,220,192,0.6)'; c.fillText(wrap(c, '曙光：“' + m.say + '”', pw)[0], px, 930); } }
+      if (Math.ceil(nm / 3) > win) T(c, `${top ? '▲ ' : ''}${top + win < Math.ceil(nm / 3) ? '▼' : ''}`, px + pw, y1 - 14, 20, DIM, 'right');
+      if (L.length === 1) T(c, '还没有装备。', px + 22, y1 + 30, 24, DIM);
+      { c.fillStyle = '#9fd8ff'; c.fillRect(px, 846, 10, 12); T(c, '算力', px + 16, 858, 17, DIM); c.fillStyle = '#ffc878'; c.fillRect(px + 70, 846, 10, 12); T(c, '能源', px + 86, 858, 17, DIM);
+        c.fillStyle = AM; c.beginPath(); c.arc(px + 156, 852, 9, 0, 7); c.fill(); T(c, '已装在几号挂点', px + 172, 858, 17, DIM); T(c, 'F G', px + 330, 858, 17, '#ff6a50', 'left', FONT.mono, '700'); T(c, '按键触发', px + 366, 858, 17, DIM); }
+      { c.textAlign = 'left';                                                             // one line: what the highlighted thing does, here
+        if (now - msgT < 3) { c.font = `500 22px ${FONT.gost}`; c.fillStyle = RD; wrap(c, msg, pw).slice(0, 2).forEach((ln, k) => c.fillText(ln, px, 892 + k * 28)); }
+        else if (cid) { const m = MODS[cid]; c.font = `500 22px ${FONT.gost}`; c.fillStyle = CR; wrap(c, m.desc(Math.max(1, gear.level(cid))), pw).slice(0, 2).forEach((ln, k) => c.fillText(ln, px, 892 + k * 28)); } }
       const dr = { row: L.length - 1, x: px, y: 944, w: pw, h: 64 }, don = cur === L.length - 1; rects.push(dr);
       c.fillStyle = don ? AM : '#120c09'; c.fillRect(dr.x, dr.y, dr.w, dr.h); c.strokeStyle = AM; c.lineWidth = 3; c.strokeRect(dr.x, dr.y, dr.w, dr.h);
-      T(c, '改装完毕 · 出发', dr.x + dr.w / 2, dr.y + 43, 32, don ? K : AM, 'center', FONT.gost, '700');
-      T(c, '↑ ↓ 选装备　← → 选挂点　回车：装上 / 卸下　ESC：出发　　主动装备：挂点号小的归 F，另一个归 G　　V：聚能光扫（自带）', 60, 1010, 20, DIM);
+      T(c, '出发', dr.x + dr.w / 2, dr.y + 43, 34, don ? K : AM, 'center', FONT.gost, '700');
+      T(c, '点装备：装上 / 卸下　　点船上的圆圈：换挂点　　拖动：转船　　绿圈：能装的空位', 60, 1010, 22, DIM);
       stripes(c, 0, H - 44, W, 24, -t * 40, RD);
       c.textAlign = 'left'; c.restore();
     },
@@ -395,102 +417,83 @@ export function primerScene(g) {
   return sc;
 }
 
-// ---- stripping the wreck. Sealed bays: modules, a rack or a bus bar, and two wired to blow. What comes out is what there is to choose
-//      from in the next scene. The prisoner says what is where (not always truthfully); Zarya reads out every nameplate. ----
-const BAY = {
-  cpu: { zh: '算力机柜', fx: '算力上限 +1', col: '#9fd8ff', plate: '板卡 · 无厂名 · 出厂 88', how: '一柜子计算板。插上以后，我们三个能同时想的事就多一件。', say: '板上的芯片比指甲盖还小。他们的微电子领先我们十年，这不是新闻。' },
-  pw: { zh: '母线铜排', fx: '能源上限 +1', col: '#ffc878', plate: '铜排 · 规格 ГОСТ 434', how: '更粗的铜排。同一座反应堆，能同时喂的设备多一件。', say: '用的是咱们的国标，焊法也是咱们的。偷图纸偷得真全。' },
-  up: { zh: '成套备件', fx: '随机一件装备升一级', col: '#5dff7a', plate: '备件箱 · 通用', how: '轴承、密封圈、镜片。换上去，老装备能再紧一档。', say: '和咱们的零件通用，尺寸一丝不差。' },
-  ext: { zh: '一整截舱段', fx: '腹下加装两个挂点', col: '#5ae6ff', plate: '舱段 · 对接环 АПАС', how: '整截拆下来，吊在咱们肚子底下，多两个能装东西的位置。', say: '对接环对得上，一颗螺栓都不用改。' },
-  charge: { zh: '自毁装药', fx: '炸了', col: '#ff4030' } };
-const WRECK = { ALICE: '她的舱格和咱们库房一个尺寸，连门闩都是一样的。偷图纸偷到门闩上了。', BETTY: '每格都贴着封条，日期栏只写了两位：91。跟咱们一样懒得写全。', CORA: '格子里垫的全是旧通告，同一份，一沓一沓的。她拿这个当填料。',
-  DORIS: '货单是打出来的：页眉，编号，落款前空两行。米拉盯着看了很久。', ELSIE: '检修记录上，最后一行手写的签字已经褪色了。再往后全是机器打的勾。他们也缺人手。', FAYE: '舱壁上有人拿笔写了一个地名，后面跟着三个字：还在吗。' };
+// ---- stripping the wreck: the arm cuts her open (shown the first time only), five sealed crates drift out, and there is
+//      time to open three. Racks and bus bars go straight in; modules go on the table for the vote. ----
+const BAY = { cpu: { zh: '算力机柜', fx: '算力上限 +1', col: '#9fd8ff' }, pw: { zh: '母线铜排', fx: '能源上限 +1', col: '#ffc878' }, up: { zh: '成套备件', fx: '一件装备升一级', col: '#5dff7a' }, ext: { zh: '一截舱段', fx: '多两个挂点', col: '#5ae6ff' } };
 export function stripScene(g, p = {}) {
-  const gear = g.gear, who = p.who || '残骸上的应答机', mods = gear.offer(3), ext = !gear.cur.up.ext && Object.keys(gear.cur.own).length >= 2;
-  const infra = [Math.random() < 0.5 ? 'cpu' : 'pw', ext ? 'ext' : Object.keys(gear.cur.own).length && Math.random() < 0.4 ? 'up' : Math.random() < 0.5 ? 'cpu' : 'pw'];
-  const bays = [...mods.map((id) => ({ k: 'mod', id })), ...infra.map((k) => ({ k })), { k: 'charge' }, { k: 'charge' }].map((b) => ({ ...b, open: false, known: false })), N = bays.length;
-  for (let i = N - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [bays[i], bays[j]] = [bays[j], bays[i]]; }
-  const info = (b) => (b.k === 'mod' ? { zh: MODS[b.id].zh, fx: (gear.level(b.id) ? '升一级' : '新装备') + (MODS[b.id].fu ? ' · 缴获' : ''), col: MODS[b.id].col, plate: MODS[b.id].plate, how: MODS[b.id].how, say: MODS[b.id].say } : BAY[b.k]);
-  let now = 0, sel = 0, found = [], over = null, overT = 0, scans = 1 + Math.min(3, g.scrap || 0) + gear.eff('scope'), hint = null, right = 0, wrong = 0, got = [], rects = [], said = '', last = null, lostN = 0;
+  const gear = g.gear, mods = gear.offer(3), own = Object.keys(gear.cur.own).length, ext = !gear.cur.up.ext && own >= 2;
+  const infra = [Math.random() < 0.5 ? 'cpu' : 'pw', ext ? 'ext' : own && Math.random() < 0.4 ? 'up' : Math.random() < 0.5 ? 'cpu' : 'pw'];
+  const boxes = [...mods.map((id) => ({ k: 'mod', id })), ...infra.map((k) => ({ k }))].map((b) => ({ ...b, open: 0, known: false })), N = boxes.length, A = p.anim ? 4.4 : 0.6;
+  for (let i = N - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [boxes[i], boxes[j]] = [boxes[j], boxes[i]]; }
+  const info = (b) => (b.k === 'mod' ? { zh: MODS[b.id].zh, fx: (gear.level(b.id) ? '升一级' : '新装备') + (MODS[b.id].fu ? ' · 缴获' : ''), col: MODS[b.id].col } : BAY[b.k]);
+  let now = 0, sel = 0, left = Math.min(3, N), scans = Math.min(3, g.scrap || 0) + gear.eff('scope'), rects = [], doneT = 0; const haul = [];
   g.scrap = 0; g.haul = null;
-  const closed = () => bays.filter((b) => !b.open), score = (i) => { if (hint && hint.i === i && !hint.done) { hint.done = true; (hint.safe === (bays[i].k !== 'charge') ? right++ : wrong++); } };
-  function newHint() {
-    const cl = bays.map((b, i) => i).filter((i) => !bays[i].open && !bays[i].known); if (!cl.length) { hint = null; said = '……剩下的你自己都看见了。'; return; }
-    const i = cl[Math.random() * cl.length | 0], truth = bays[i].k !== 'charge', honest = Math.random() < 0.65, safe = honest ? truth : !truth; hint = { i, safe };
-    const goodsLeft = bays.filter((b) => !b.open && b.k !== 'charge'), nm = truth ? info(bays[i]).zh : goodsLeft.length ? info(goodsLeft[Math.random() * goodsLeft.length | 0]).zh : '好东西';
-    said = (safe ? [`第 # 格是干净的，里头是${nm}。`, `# 号我记得装的是${nm}。`, '要我说，先开 #。'] : ['第 # 格别碰。', '# 号接着引信，我不骗你。', '# 号……算了，你爱开不开。'])[Math.random() * 3 | 0].replace('#', i + 1);
-  }
-  function bank(how) {
-    if (over) return; const haul = [];
-    for (const b of found) { if (b.k === 'mod') haul.push(b.id); else if (b.k === 'up') { const id = gear.upgradeRandom(); if (id) got.push(`${MODS[id].zh} 升到 Lv${gear.level(id)}`); else { gear.addUp('pw'); got.push('能源上限 +1'); } } else { gear.addUp(b.k); got.push(BAY[b.k].zh + ' · ' + BAY[b.k].fx); } }
-    if (haul.length) got.unshift(`装备 ${haul.length} 件：${haul.map((id) => MODS[id].zh).join('、')}`);
-    g.haul = haul; over = how || 'bank'; overT = now; if (!how) g.audio.relay(true);
-  }
   function open(i) {
-    const b = bays[i]; if (b.open || over) return; b.open = true; score(i);
-    if (b.k === 'charge') {                                         // what was already ferried across is safe; what was still on the tether is gone
-      const keep = Math.ceil(found.length / 2); lostN = found.length - keep; found = found.slice(0, keep);
-      g.audio.explosion(0.8); g.flash = 0.8; g.tear(0.4); said = ['我说过的。……也可能没说。', '抱歉。那一格我也记不清了。', '回执上会写：对方自行拆解。'][Math.random() * 3 | 0]; bank('lost'); return; }
-    found.push(b); last = b; g.audio.relay(true); g.audio.sweep(0.3, 500, 1500, 0.07); if (found.length === N - 2) bank(); else newHint();
+    const b = boxes[i]; if (b.open || !left || doneT || now < A) return; b.open = now; left--;
+    if (b.k === 'mod') haul.push(b.id); else if (b.k === 'up') { if (!gear.upgradeRandom()) gear.addUp('pw'); } else gear.addUp(b.k);
+    g.audio.relay(true); g.audio.sweep(0.3, 500, 1500, 0.07);
+    if (!left) { g.haul = haul; doneT = now; }
   }
-  function scan(i) { const b = bays[i]; if (!scans || b.open || b.known || over) { g.audio.tick(); return; } scans--; b.known = true; score(i); if (b.k !== 'charge') last = b; g.audio.sweep(0.4, 1800, 600, 0.06); if (hint && hint.i === i) newHint(); }
-  newHint();
+  const rest = () => { for (let i = 0; i < N && left; i++) if (!boxes[i].open) { boxes[i].open = now || 0.01; left--; const b = boxes[i]; if (b.k === 'mod') haul.push(b.id); else if (b.k === 'up') { if (!gear.upgradeRandom()) gear.addUp('pw'); } else gear.addUp(b.k); } g.haul = haul; doneT = doneT || now || 0.01; };
+  function scan(i) { const b = boxes[i]; if (!scans || b.open || b.known || now < A) { g.audio.tick(); return; } scans--; b.known = true; g.audio.sweep(0.4, 1800, 600, 0.06); }
   const sc = {
     dur: 1e9, fullUntil: 1e9, vn: true, noSkip: true, events: [S(0, () => g.audio.relay(true))],
-    update(t) { now = t; if (over && t - overT > 3) sc.dur = t; },
+    update(t) { if (p.anim && now < 2.3 && t >= 2.3) { g.audio.explosion(0.35); } now = t; if (doneT && t - doneT > 1.6) sc.dur = t; },
     key(code) {
-      if (over) return true;
-      const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); if (m && +m[1] <= N) { sel = +m[1] - 1; g.audio.tick(); return true; }
-      if (code === 'ArrowLeft' || code === 'KeyA') { sel = (sel + N) % (N + 1); g.audio.tick(); return true; }
-      if (code === 'ArrowRight' || code === 'KeyD') { sel = (sel + 1) % (N + 1); g.audio.tick(); return true; }
-      if (code === 'KeyS' || code === 'ArrowDown') { if (sel < N) scan(sel); return true; }
-      if (code === 'Enter' || code === 'Space') { if (now > 0.4) (sel === N ? bank() : open(sel)); return true; }
-      if (code === 'Escape') { if (now > 0.4) bank(); return true; }
+      if (doneT) return true;
+      if (now < A) { if (code === 'Enter' || code === 'Space' || code === 'Escape') now = A; return true; }
+      const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); if (m && +m[1] <= N) { sel = +m[1] - 1; open(sel); return true; }
+      if (code === 'ArrowLeft' || code === 'KeyA') { sel = (sel + N - 1) % N; g.audio.tick(); return true; }
+      if (code === 'ArrowRight' || code === 'KeyD') { sel = (sel + 1) % N; g.audio.tick(); return true; }
+      if (code === 'KeyS' || code === 'ArrowDown') { scan(sel); return true; }
+      if (code === 'Enter' || code === 'Space') { if (boxes[sel].open) sel = boxes.findIndex((b) => !b.open); if (sel >= 0) open(sel); else sel = 0; return true; }
+      if (code === 'Escape') { rest(); return true; }
       return false;
     },
-    mouse(btn, down) { if (!down || now < 0.4 || over) return; const [x, y] = bend(g); for (const r of rects) if (inR(r, x, y)) { sel = r.i; if (r.i === N) bank(); else if (btn === 2) scan(r.i); else open(r.i); return; } },
+    mouse(btn, down) { if (!down || doneT || now < A) return; const [x, y] = bend(g); for (const r of rects) if (inR(r, x, y)) { sel = r.i; if (btn === 2) scan(r.i); else open(r.i); return; } },
     draw(c, t) {
       full(c); stripes(c, 0, 40, W, 24, t * 40, RD);
-      T(c, 'РАЗБОРКА', 60, 136, 76, CR, 'left', IMP, '400'); T(c, `拆残骸 · ${N} 个舱格，两个接着自毁装药 · 拆出什么，才有什么可装`, 520, 126, 32, AM);
-      T(c, '开一格拿一样，想停就停。踩到装药：还挂在缆绳上的那一半就没了。', 60, 186, 25, CR); T(c, `没开的 ${closed().length} 格里有 2 格装药 · 下一格踩雷的可能：${closed().length ? Math.round(200 / closed().length) : 0}%`, W - 60, 186, 25, closed().length <= 3 ? RD : AM, 'right', FONT.gost, '700');
+      const e = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) * (1 - x)), cut = e(t / 2.2), out = p.anim ? e((t - 2.3) / 1.9) : 1, WX = W / 2, WY = 330;
+      // the wreck: a hull with a seam across it. The torch runs along the seam, the plate comes away, and the crates drift out
+      c.save(); c.translate(WX, WY); c.globalAlpha = p.anim ? 1 : 0.5;
+      c.fillStyle = '#1b1512'; c.strokeStyle = 'rgba(233,220,192,0.5)'; c.lineWidth = 3; c.beginPath(); c.moveTo(-330, -40); c.lineTo(-250, -110); c.lineTo(250, -110); c.lineTo(330, -40); c.lineTo(330, 60); c.lineTo(250, 110); c.lineTo(-250, 110); c.lineTo(-330, 60); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#0a0706'; c.fillRect(-200, -60, 400, 120);                                                                    // the hold, once the plate is off
+      c.strokeStyle = 'rgba(233,220,192,0.25)'; c.lineWidth = 2; for (const x of [-520, 520]) { c.strokeRect(Math.min(x, x * 0.66), -30, 180, 60); }     // what is left of her wings
+      { const lift = p.anim ? out : 1; c.save(); c.translate(lift * 150, -lift * 190); c.rotate(lift * 0.5); c.globalAlpha *= 1 - 0.75 * lift; c.fillStyle = '#2a201b'; c.fillRect(-200, -60, 400, 120); c.strokeStyle = 'rgba(233,220,192,0.5)'; c.strokeRect(-200, -60, 400, 120); c.restore(); }
+      if (p.anim && t < 2.3) { const per = cut * 1040, q = per < 400 ? [-200 + per, -60] : per < 520 ? [200, -60 + per - 400] : per < 920 ? [200 - (per - 520), 60] : [-200, 60 - (per - 920)];
+        c.strokeStyle = '#ffc878'; c.lineWidth = 4; c.beginPath(); c.moveTo(-200, -60); if (per > 0) c.lineTo(Math.min(200, -200 + per), -60); if (per > 400) c.lineTo(200, Math.min(60, -60 + per - 400)); if (per > 520) c.lineTo(Math.max(-200, 200 - (per - 520)), 60); if (per > 920) c.lineTo(-200, 60 - (per - 920)); c.stroke();
+        c.strokeStyle = CR; c.lineWidth = 10; c.beginPath(); c.moveTo(-760, 300); c.lineTo(-420, 60 + q[1] * 0.3); c.lineTo(q[0], q[1]); c.stroke(); c.lineWidth = 4; c.strokeStyle = K; c.stroke();     // the arm
+        c.globalCompositeOperation = 'lighter'; for (let k = 0; k < 14; k++) { const a = k * 2.4 + t * 31, d = 12 + ((k * 37 + t * 240) % 60); c.fillStyle = k % 3 ? '#ffc878' : '#ffffff'; c.fillRect(q[0] + Math.cos(a) * d, q[1] + Math.sin(a) * d * 0.7 + d * 0.3, 4, 4); }
+        const gr = c.createRadialGradient(q[0], q[1], 0, q[0], q[1], 70); gr.addColorStop(0, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); c.fillStyle = gr; c.fillRect(q[0] - 70, q[1] - 70, 140, 140); c.globalCompositeOperation = 'source-over'; }
+      c.restore();
+      T(c, 'РАЗБОРКА', 60, 136, 76, CR, 'left', IMP, '400'); T(c, '拆残骸', 520, 126, 44, AM, 'left', FONT.gost, '700');
+      if (now >= A) T(c, doneT ? '收工' : `还能开 ${left} 箱`, W - 60, 130, 48, doneT ? DIM : '#ffffff', 'right', FONT.gost, '700');
       rects = [];
-      const pitch = 1728 / N, w = pitch - 22, y = 214, h = 316;
-      bays.forEach((b, i) => {
-        const x = 96 + i * pitch + 11, on = sel === i && !over, inf = info(b), cx = x + w / 2; rects.push({ i, x, y, w, h });
-        c.fillStyle = b.open ? '#0a0706' : '#191210'; c.fillRect(x, y, w, h); c.strokeStyle = on ? '#ffffff' : hint && hint.i === i && !b.open ? AM : 'rgba(233,220,192,0.35)'; c.lineWidth = on ? 5 : 2; c.strokeRect(x, y, w, h);
-        if (!b.open) {                                                                                       // a hatch: two bars, eight bolts, a stencilled number
-          c.fillStyle = '#241a16'; c.fillRect(x + 14, y + 14, w - 28, h - 28); c.fillStyle = 'rgba(233,220,192,0.25)'; for (const [bx, by] of [[28, 28], [w - 28, 28], [28, h - 28], [w - 28, h - 28], [w / 2, 28], [w / 2, h - 28], [28, h / 2], [w - 28, h / 2]]) { c.beginPath(); c.arc(x + bx, y + by, 6, 0, 7); c.fill(); }
-          c.fillStyle = 'rgba(216,50,28,0.5)'; c.fillRect(x + 14, y + 92, w - 28, 12); c.fillRect(x + 14, y + h - 104, w - 28, 12);
-          T(c, String(i + 1), cx, y + h / 2 + 44, 120, on ? '#ffffff' : 'rgba(233,220,192,0.5)', 'center', IMP, '400');
-          if (b.known) { const bad = b.k === 'charge'; c.fillStyle = bad ? 'rgba(255,64,48,0.25)' : 'rgba(93,255,122,0.18)'; c.fillRect(x + 14, y + 14, w - 28, h - 28); T(c, bad ? '探针：装药' : '探针：' + inf.zh, cx, y + 60, 22, bad ? '#ff4030' : '#5dff7a', 'center', FONT.gost, '700'); }
+      const pitch = Math.min(340, 1700 / N), bw = pitch - 50, bh = 250, by = 600;
+      boxes.forEach((b, i) => {
+        const tx = W / 2 + (i - (N - 1) / 2) * pitch, x = WX + (tx - WX) * out, y = WY + (by - WY) * out + Math.sin(t * 1.3 + i * 1.7) * 8 * out, k = 0.25 + 0.75 * out, w = bw * k, h = bh * k, on = sel === i && now >= A && !doneT, inf = info(b);
+        if (out <= 0) return; rects.push({ i, x: x - w / 2, y: y - h / 2, w, h });
+        if (!b.open) {
+          c.fillStyle = on ? '#3a2b22' : '#241a16'; c.fillRect(x - w / 2, y - h / 2, w, h); c.strokeStyle = on ? '#ffffff' : 'rgba(233,220,192,0.45)'; c.lineWidth = on ? 5 : 2; c.strokeRect(x - w / 2, y - h / 2, w, h);
+          c.fillStyle = 'rgba(216,50,28,0.55)'; c.fillRect(x - w / 2, y - h * 0.22, w, h * 0.06); c.fillRect(x - w / 2, y + h * 0.16, w, h * 0.06);
+          T(c, b.known ? '' : '?', x, y + 42 * k, 120 * k, on ? '#ffffff' : 'rgba(233,220,192,0.5)', 'center', IMP, '400');
+          if (b.known) { c.globalAlpha = 0.75; if (b.k === 'mod') icon(c, b.id, x, y - 10, 40, t * 0.5 + i); T(c, inf.zh, x, y + h / 2 - 22, 24, '#5dff7a', 'center', FONT.gost, '700'); c.globalAlpha = 1; }
         } else {
-          const bad = b.k === 'charge', fl = bad ? Math.max(0, 1 - (t - overT) * 1.5) : 0;
-          if (bad) { c.fillStyle = `rgba(255,${120 + 100 * fl | 0},60,${0.25 + 0.6 * fl})`; c.fillRect(x + 4, y + 4, w - 8, h - 8); c.strokeStyle = '#ff4030'; c.lineWidth = 5; for (let k = 0; k < 9; k++) { const a = k * 0.7 + i; c.beginPath(); c.moveTo(cx, y + h / 2 - 20); c.lineTo(cx + Math.cos(a) * (50 + 34 * (k % 3)), y + h / 2 - 20 + Math.sin(a) * (50 + 34 * (k % 3))); c.stroke(); } }
-          else { const gr = c.createRadialGradient(cx, y + 130, 0, cx, y + 130, 140); gr.addColorStop(0, hexA(inf.col, 0.35)); gr.addColorStop(1, hexA(inf.col, 0)); c.fillStyle = gr; c.fillRect(x + 4, y + 4, w - 8, h - 8);
-            if (b.k === 'mod') icon(c, b.id, cx, y + 130, 46, t * 0.6 + i);
-            else { c.strokeStyle = inf.col; c.lineWidth = 4; c.strokeRect(cx - 46, y + 90, 92, 92); c.beginPath(); c.moveTo(cx - 46, y + 90); c.lineTo(cx - 22, y + 68); c.lineTo(cx + 70, y + 68); c.lineTo(cx + 46, y + 90); c.moveTo(cx + 70, y + 68); c.lineTo(cx + 70, y + 160); c.lineTo(cx + 46, y + 182); c.stroke(); } }
-          T(c, inf.zh, cx, y + 250, 28, bad ? '#ff4030' : '#ffffff', 'center', FONT.gost, '700'); T(c, inf.fx, cx, y + 284, 19, bad ? '#ff4030' : inf.col, 'center');
+          const pop = e((t - b.open) * 3), gr = c.createRadialGradient(x, y - 20, 0, x, y - 20, 170); gr.addColorStop(0, hexA(inf.col, 0.4 * pop)); gr.addColorStop(1, hexA(inf.col, 0)); c.fillStyle = gr; c.fillRect(x - 170, y - 190, 340, 340);
+          c.strokeStyle = hexA(inf.col, 0.6); c.lineWidth = 2; c.strokeRect(x - w / 2, y - h / 2, w, h);
+          if (b.k === 'mod') icon(c, b.id, x, y - 24, 30 + 30 * pop, t * 0.6 + i);
+          else { c.strokeStyle = inf.col; c.lineWidth = 4; c.strokeRect(x - 46, y - 70, 92, 92); c.beginPath(); c.moveTo(x - 46, y - 70); c.lineTo(x - 22, y - 92); c.lineTo(x + 70, y - 92); c.lineTo(x + 46, y - 70); c.moveTo(x + 70, y - 92); c.lineTo(x + 70, y); c.lineTo(x + 46, y + 22); c.stroke(); }
+          T(c, inf.zh, x, y + h / 2 - 46, 30, '#ffffff', 'center', FONT.gost, '700'); T(c, inf.fx, x, y + h / 2 - 14, 22, inf.col, 'center', FONT.gost, '700');
         }
       });
-      // the prisoner, and the probes
-      { const y1 = 546; c.fillStyle = '#120c09'; c.fillRect(96, y1, 1100, 130); c.fillStyle = AM; c.fillRect(96, y1, 8, 130);
-        T(c, who, 124, y1 + 40, 28, AM, 'left', FONT.gost, '700'); T(c, `她前面说的话：对 ${right} 次 · 错 ${wrong} 次 · 不是每句都真`, 1176, y1 + 40, 21, DIM, 'right');
-        c.font = `500 32px ${FONT.gost}`; c.fillStyle = '#ffffff'; c.textAlign = 'left'; c.fillText('“' + said + '”', 124, y1 + 96); }
-      { const x = 1226, y1 = 546; c.fillStyle = '#120c09'; c.fillRect(x, y1, 598, 130); T(c, `探针 ${scans} 支`, x + 20, y1 + 40, 28, scans ? '#5dff7a' : DIM, 'left', FONT.gost, '700'); T(c, 'S 或右键：照一格，一定准', x + 578, y1 + 40, 21, DIM, 'right');
-        T(c, '多的装备拆成零件、路上打掉亮着灯的平板卫星，都能攒探针', x + 20, y1 + 76, 19, DIM); T(c, '已拆出：' + (found.length ? found.map((b) => info(b).zh).join('、') : '还没有'), x + 20, y1 + 112, 20, found.length ? '#ffffff' : DIM); }
-      // Zarya reads the nameplate of whatever was last pulled out (or probed)
-      { const y1 = 690, fb = sel < N && (bays[sel].open || bays[sel].known) && bays[sel].k !== 'charge' ? bays[sel] : last, inf = fb && info(fb); c.fillStyle = '#120c09'; c.fillRect(96, y1, 1728, 164); c.fillStyle = '#9fd8ff'; c.fillRect(96, y1, 8, 164);
-        T(c, '曙光', 124, y1 + 40, 28, '#9fd8ff', 'left', FONT.gost, '700');
-        if (inf) { T(c, inf.zh + '　铭牌：' + inf.plate, 220, y1 + 40, 24, fb.k === 'mod' && MODS[fb.id].fu ? '#5ae6ff' : AM); c.font = `500 23px ${FONT.gost}`; c.fillStyle = CR; c.textAlign = 'left'; wrap(c, inf.how, 1670).slice(0, 2).forEach((ln, k) => c.fillText(ln, 124, y1 + 80 + k * 30)); T(c, '“' + inf.say + '”', 124, y1 + 146, 24, '#ffffff'); }
-        else { T(c, '“' + (WRECK[p.who] || '应答机还在响。先开哪一格，你定。') + '”', 124, y1 + 92, 28, '#ffffff'); T(c, '每拆出一样，我念它的铭牌。', 124, y1 + 136, 21, DIM); } }
-      { const r = { i: N, x: 96, y: 868, w: 1728, h: 64 }, on = sel === N && !over; rects.push(r); c.fillStyle = on ? AM : '#120c09'; c.fillRect(r.x, r.y, r.w, r.h); c.strokeStyle = AM; c.lineWidth = 3; c.strokeRect(r.x, r.y, r.w, r.h);
-        T(c, found.length ? `收工 · 带走这 ${found.length} 样` : '不拆了 · 空手走', r.x + r.w / 2, r.y + 43, 32, on ? K : AM, 'center', FONT.gost, '700'); }
-      if (over) { c.fillStyle = 'rgba(8,5,6,0.9)'; c.fillRect(0, 860, W, 150); T(c, over === 'lost' ? `装药炸了 —— ${lostN ? `缆绳上的 ${lostN} 样没了` : '这一格什么也没剩下'}${got.length ? ' · 先送回来的保住了：' : ''}` : got.length ? '带走：' : '空手走 · 米拉会从库房批一件', W / 2, 912, 30, over === 'lost' ? '#ff4030' : AM, 'center', FONT.gost, '700'); T(c, got.join('　·　'), W / 2, 964, 28, '#ffffff', 'center', FONT.gost, '700'); }
-      else T(c, `← → 或 1–${N} 选格　　回车 / 点击：打开　　S / 右键：用探针　　ESC：收工`, 96, 974, 22, DIM);
+      if (now >= A) {
+        T(c, '曙光：“' + (doneT ? (haul.length > 1 ? '够了。装哪一件，咱们表决。' : '够了。收工。') : `${N} 个货箱，工时只够开 ${Math.min(3, N)} 个。`) + '”', W / 2, 880, 34, '#ffffff', 'center');
+        if (!doneT) T(c, '点击：开箱' + (scans ? `　　右键：探针看一眼（剩 ${scans}）` : ''), W / 2, 960, 24, DIM, 'center');
+      } else if (p.anim) T(c, '曙光：“先把她的货舱切开。”', W / 2, 880, 34, '#ffffff', 'center');
       stripes(c, 0, H - 44, W, 24, -t * 40, RD); c.textAlign = 'left'; c.restore();
     },
   };
-  sc.end = () => { if (!over) bank(); };
+  sc.end = () => { if (!doneT) rest(); };
   return sc;
 }
 

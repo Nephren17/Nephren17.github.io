@@ -15,6 +15,10 @@ const EM = C_(40, 64, 67, 71), CM = C_(36, 64, 67, 72), GM = C_(43, 62, 67, 71),
 const AMI = C_(45, 64, 69, 72), FM = C_(41, 65, 69, 72), DMI = C_(38, 62, 65, 69), BB = C_(34, 62, 65, 70), GMI = C_(43, 62, 67, 70), AM_ = C_(45, 61, 64, 69);
 const BAND = {
   war: [
+    { // «Сигнал» — F–G–Em–Am, the four chords every anime opening leans on; a tune you can hum, bass in plain eighths
+      ch: [FM, GM, EM, AMI], kick: [0, 8], kick2: [10], snare: [4, 12], bass: [0, 0, 0, 0, 0, 0, 7, 0], arp: [0, 1, 2, 1, 0, 1, 2, 1],
+      lead: [[[0, 72, 2], [2, 76, 2], [4, 81, 4], [8, 79, 2], [10, 76, 2], [12, 77, 4]], [[0, 74, 2], [2, 79, 2], [4, 83, 4], [8, 81, 2], [10, 79, 2], [12, 74, 4]], [[0, 76, 3], [3, 79, 3], [6, 83, 2], [8, 84, 4], [12, 83, 2], [14, 79, 2]], [[0, 81, 6], [6, 79, 2], [8, 76, 4], [12, 72, 2], [14, 74, 2]]],
+    },
     { // «Вахта» — E minor, i–VI–III–VII, the driving one
       ch: [EM, CM, GM, DM], kick: [0, 8], kick2: [10], snare: [4, 12], bass: [0, 0, 0, 12, 0, 0, 7, 5], arp: [0, 1, 2, 1, 0, 2, 1, 2],
       lead: [[[0, 71, 3], [3, 67, 3], [6, 64, 2], [8, 66, 2], [10, 67, 4], [14, 66, 2]], [[0, 64, 3], [3, 67, 3], [6, 72, 4], [10, 71, 2], [12, 67, 4]], [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 4], [14, 69, 2]], [[0, 66, 4], [4, 69, 4], [8, 74, 3], [11, 72, 3], [14, 69, 2]]],
@@ -29,6 +33,10 @@ const BAND = {
     },
   ],
   boss: [
+    { // «Погоня» — Am–F–G–Em, the same family as «Сигнал» with its foot down: the tune climbs a step every bar
+      ch: [AMI, FM, GM, EM],
+      lead: [[[0, 69, 2], [2, 72, 2], [4, 76, 4], [8, 74, 2], [10, 72, 2], [12, 69, 4]], [[0, 69, 2], [2, 72, 2], [4, 77, 4], [8, 76, 2], [10, 72, 2], [12, 69, 4]], [[0, 71, 2], [2, 74, 2], [4, 79, 4], [8, 77, 2], [10, 74, 2], [12, 71, 4]], [[0, 76, 6], [6, 74, 2], [8, 71, 4], [12, 67, 2], [14, 71, 2]]],
+    },
     { // «Перехват» — E phrygian, the semitone above the root does the threatening
       ch: [EM, EM, FM, DM],
       lead: [[[0, 76, 2], [2, 79, 2], [4, 76, 2], [6, 77, 2], [8, 76, 4], [12, 71, 4]], [[0, 76, 2], [2, 79, 2], [4, 83, 4], [8, 81, 2], [10, 79, 2], [12, 76, 4]], [[0, 77, 2], [2, 81, 2], [4, 84, 4], [8, 81, 4], [12, 77, 4]], [[0, 74, 2], [2, 78, 2], [4, 81, 4], [8, 78, 2], [10, 74, 2], [12, 71, 4]]],
@@ -55,7 +63,7 @@ export class PostPunkSynth {
     this.pick = 'auto';        // music choice: 'auto' follows the story, or 'war' | 'boss' | 'talk' | 'tense' | 'drift' | 'truth' | 'peace' | 'off' | 'file'
     this._volDirty = true;
     this.custom = null;
-    this.bpm = 148;
+    this.bpm = 138;
     this.levels = { bass: 0, hit: 0, avg: 0, newHit: false };
     this.fft = new Uint8Array(512);
     this.wave = new Uint8Array(1024);
@@ -102,14 +110,14 @@ export class PostPunkSynth {
       const g = C.createGain(); g.gain.value = 0.7; this.leadIn.connect(dl); dl.connect(g); g.connect(leadOut);
     }
     const echo = C.createDelay(1); echo.delayTime.value = this.stepDur * 3;
-    const fb = C.createGain(); fb.gain.value = 0.36; const eg = C.createGain(); eg.gain.value = 0.45;
+    const fb = C.createGain(); fb.gain.value = 0.24; const eg = C.createGain(); eg.gain.value = 0.28;
     leadOut.connect(echo); echo.connect(fb); fb.connect(echo); echo.connect(eg); eg.connect(this.music);
-    const rs = C.createGain(); rs.gain.value = 0.5; leadOut.connect(rs); rs.connect(this.rev);
+    const rs = C.createGain(); rs.gain.value = 0.32; leadOut.connect(rs); rs.connect(this.rev);
     leadOut.connect(this.music);
 
     // tape hiss
     const hiss = this._loopNoise(); const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3200;
-    const hg = this.hissGain = C.createGain(); hg.gain.value = 0.014; hiss.connect(hp); hp.connect(hg); hg.connect(this.master);
+    const hg = this.hissGain = C.createGain(); hg.gain.value = 0.005; hiss.connect(hp); hp.connect(hg); hg.connect(this.master);
     // RCS gas hiss (continuous, gain-controlled)
     const rn = this._loopNoise(); const rb = C.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 2100; rb.Q.value = 0.6;
     this.rcsGain = C.createGain(); this.rcsGain.gain.value = 0; rn.connect(rb); rb.connect(this.rcsGain); this.rcsGain.connect(this.sfx);
@@ -152,7 +160,7 @@ export class PostPunkSynth {
   applyVol() {
     if (!this.ctx) return;
     // music switched off (or turned all the way down): the room goes properly quiet — no tape hiss, no transformer hum
-    { const quiet = this.pick === 'off' || this.vol.music <= 0 || this.vol.master <= 0; if (quiet !== this._quiet) { this._quiet = quiet; const t = this.ctx.currentTime; this.hissGain.gain.setTargetAtTime(quiet ? 0 : 0.014, t, 0.05); this.humBus.gain.setTargetAtTime(quiet ? 0 : 1, t, 0.05); } }
+    { const quiet = this.pick === 'off' || this.vol.music <= 0 || this.vol.master <= 0; if (quiet !== this._quiet) { this._quiet = quiet; const t = this.ctx.currentTime; this.hissGain.gain.setTargetAtTime(quiet ? 0 : 0.005, t, 0.05); this.humBus.gain.setTargetAtTime(quiet ? 0 : 1, t, 0.05); } }
     const m = this.eff(), room = m === 'talk' ? [2600, 0.72] : m === 'tense' ? [1900, 0.8] : m === 'drift' ? [4200, 0.9] : [7200, 1];
     if (this._room !== m || this._volDirty) {
       const t = this.ctx.currentTime;
@@ -191,20 +199,24 @@ export class PostPunkSynth {
   _playStep(st, bar, t) {
     const sd = this.stepDur, mood = this._m, n = (this._song[mood] || 0), b4 = bar % 4, ph = bar % 8;
     if (mood === 'war') {
-      const S = BAND.war[n % BAND.war.length], ch = S.ch[b4];
-      if (S.kick.includes(st) || (bar % 2 === 1 && S.kick2.includes(st))) this._kick(t);
+      // built up in four-bar blocks so it never arrives all at once: drums and bass; then the guitar; then eight bars of tune,
+      // during which the guitar drops back to one note a beat and leaves the middle of the mix to the tune
+      const S = BAND.war[n % BAND.war.length], ch = S.ch[b4], sec = (bar % 16) >> 2, tune = sec >= 2;
+      if (S.kick.includes(st) || (bar % 2 === 1 && S.kick2.includes(st))) this._kick(t, 0.8);
       if (S.snare.includes(st)) this._snare(t);
-      if (st % 2 === 0) { this._hat(t, st % 4 === 2); this._bass(t, ch.r + S.bass[st / 2], sd * 1.9, 0.5); this._arp(t, ch.t[S.arp[st / 2]], 0.11); }
-      if (ph >= 4) for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
+      if (st % 4 === 2) this._hat(t, false);
+      if (st % 2 === 0) this._bass(t, ch.r + S.bass[st / 2], sd * 1.8, 0.42);
+      if (sec >= 1 && st % (tune ? 4 : 2) === 0) this._arp(t, ch.t[S.arp[st / 2]], tune ? 0.06 : 0.085);
+      if (tune) for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.12);
     } else if (mood === 'boss') {
-      // four on the floor, sixteenth hats, octave bass, and the lead never rests
-      const S = BAND.boss[n % BAND.boss.length], ch = S.ch[b4];
-      if (st % 4 === 0) this._kick(t);
+      // the chase: four on the floor, hats in eighths, the bass jumping its octave. The tune plays six bars and rests two
+      const S = BAND.boss[n % BAND.boss.length], ch = S.ch[b4], tune = ph >= 2;
+      if (st % 4 === 0) this._kick(t, 0.85);
       if (st === 4 || st === 12) this._snare(t);
-      this._hat(t, st % 4 === 2, st % 2 ? 0.05 : undefined);
-      this._bass(t, ch.r + (st % 2 ? 12 : 0) + (st === 14 ? 7 : 0), sd * 0.95, 0.4);
-      if (st % 2 === 0) this._arp(t, ch.t[ARP[st / 2]] + (ph >= 4 ? 12 : 0), 0.1);
-      for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.1);
+      if (st % 2 === 0) this._hat(t, st % 8 === 6);
+      if (st % 2 === 0) this._bass(t, ch.r + [0, 0, 12, 0, 0, 0, 12, 7][st / 2], sd * 1.7, 0.4);
+      if (st % 4 === 2) this._arp(t, ch.t[ARP[st / 2]], tune ? 0.06 : 0.09);
+      if (tune) for (const [ls, m, len] of S.lead[b4]) if (ls === st) this._lead(t, m, len * sd, 0.12);
     } else if (mood === 'talk') {
       // the watch room: no drums. A warm pad, one bass note a bar, unhurried keys in a pattern that does not change,
       // and in the second half of each phrase a bell picks out a tune over the top.
@@ -247,7 +259,7 @@ export class PostPunkSynth {
     o.type = 'sawtooth'; o2.type = 'sine';
     const fr = mtof(m), pf = mtof(this._lastBass ?? m);
     for (const x of [o, o2]) { x.frequency.setValueAtTime(pf, t); x.frequency.exponentialRampToValueAtTime(fr, t + 0.05); } // fretless glide
-    f.type = 'lowpass'; f.Q.value = 3; f.frequency.setValueAtTime(1100, t); f.frequency.exponentialRampToValueAtTime(300, t + dur);
+    f.type = 'lowpass'; f.Q.value = 1; f.frequency.setValueAtTime(750, t); f.frequency.exponentialRampToValueAtTime(260, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006);
     g.gain.setTargetAtTime(vol * 0.6, t + 0.02, 0.06); g.gain.setTargetAtTime(0, t + dur * 0.85, 0.02);
     o.connect(f); f.connect(g); o2.connect(g); g.connect(this.music);
@@ -269,17 +281,17 @@ export class PostPunkSynth {
     return { s, f, g };
   }
   _snare(t) {
-    const n = this._noise(t, 0.16, 'bandpass', 1900, 0.8, 0.5);
+    const n = this._noise(t, 0.14, 'bandpass', 1700, 0.7, 0.3);
     n.g.connect(this.gRev);
     // gated reverb: tail held wide open, then slammed shut
     const G = this.gate.gain;
-    G.cancelScheduledValues(t); G.setValueAtTime(0.6, t); G.setValueAtTime(0.6, t + 0.2); G.linearRampToValueAtTime(0, t + 0.24);
+    G.cancelScheduledValues(t); G.setValueAtTime(0.32, t); G.setValueAtTime(0.32, t + 0.16); G.linearRampToValueAtTime(0, t + 0.24);
     const C = this.ctx, o = C.createOscillator(), g = C.createGain();
     o.type = 'triangle'; o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
     g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
     o.connect(g); g.connect(this.music); o.start(t); o.stop(t + 0.12);
   }
-  _hat(t, open, vol) { this._noise(t, open ? 0.12 : 0.035, 'highpass', 7600, 0.5, vol ?? (open ? 0.13 : 0.09)); }
+  _hat(t, open, vol) { this._noise(t, open ? 0.12 : 0.035, 'highpass', 7600, 0.5, vol ?? (open ? 0.07 : 0.045)); }
   // soft electric-piano note: a triangle with a quiet octave, rounded off, into the hall
   _keys(t, m, vol) {
     const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();
@@ -297,20 +309,23 @@ export class PostPunkSynth {
   }
   _arp(t, m, vol) {
     const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();
-    f.type = 'lowpass'; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.3);
+    f.type = 'lowpass'; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(900, t + 0.3);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
-    for (const [type, det, lv] of [['triangle', -6, 1], ['square', 7, 0.25]]) {
+    for (const [type, det, lv] of [['triangle', -5, 1], ['sine', 5, 0.5]]) {
       const o = C.createOscillator(), og = C.createGain(); o.type = type; o.frequency.value = mtof(m); o.detune.value = det; og.gain.value = lv;
       o.connect(og); og.connect(f); o.start(t); o.stop(t + 0.5);
     }
     f.connect(g); g.connect(this.leadIn);
   }
+  // the tune: a rounded, singing voice — a triangle with a little saw under it, a slide in from the note before, and a
+  // vibrato that only comes in once the note is held
   _lead(t, m, dur, vol) {
-    const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();
-    f.type = 'lowpass'; f.frequency.value = 2100; f.Q.value = 1.5;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.setTargetAtTime(0, t + dur * 0.8, 0.07);
-    for (const det of [-9, 9]) { const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; o.connect(f); o.start(t); o.stop(t + dur + 0.5); }
-    f.connect(g); g.connect(this.leadIn);
+    const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain(), fr = mtof(m), from = mtof(this._lastLead ?? m);
+    f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 0.6;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.025); g.gain.setTargetAtTime(vol * 0.75, t + 0.05, 0.12); g.gain.setTargetAtTime(0, t + dur * 0.85, 0.06);
+    const vib = C.createOscillator(), vg = C.createGain(); vib.frequency.value = 5.6; vg.gain.setValueAtTime(0, t); vg.gain.setTargetAtTime(dur > 0.3 ? 9 : 0, t + 0.18, 0.12); vib.connect(vg); vib.start(t); vib.stop(t + dur + 0.5);
+    for (const [type, det, lv] of [['triangle', 0, 1], ['sawtooth', 6, 0.22]]) { const o = C.createOscillator(), og = C.createGain(); o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(fr, t + 0.035); o.detune.value = det; vg.connect(o.detune); og.gain.value = lv; o.connect(og); og.connect(f); o.start(t); o.stop(t + dur + 0.5); }
+    f.connect(g); g.connect(this.leadIn); this._lastLead = m;
   }
   _pad(t, tones, dur, vol) {
     const C = this.ctx, f = C.createBiquadFilter(), g = C.createGain();

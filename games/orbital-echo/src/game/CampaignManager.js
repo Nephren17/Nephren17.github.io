@@ -64,8 +64,13 @@ function* tune(g, total) {
 const CAPTIVE = [null, 'ALICE', 'BETTY', 'CORA', 'DORIS', 'ELSIE', 'FAYE'];
 function* loot(g, first) {
   const told = g.gear.cur.told;
-  if (!told._primer) { told._primer = 1; g.gear.save(); yield cut('primer'); }
-  if (!first) yield cut('strip', { who: g.run ? null : CAPTIVE[g.stage] });      // strip the wreck first: what comes out of it is what there is to choose from
+  if (!told._primer) { told._primer = 1; g.gear.save();                       // the rules of the bay, said once, by the two who keep them
+    yield vn('ПЕРЕОБОРУДОВАНИЕ · 整备',
+      [Z, '', '打完大家伙有整备时间。先拆，再挑，最后装。规矩就三条。', { think: 0.5 }],
+      [Z, '', '一：凡是要“认东西”的装备，都借咱们三个的脑子，这叫算力。借多了，你看东西就慢。'],
+      [L, '', '二：用电的都接在我这根母线上，这叫能源。接多了，激光充得慢。可以超，账我照记。', { st: 'PEACE' }],
+      [Z, '', '三：东西装在哪一侧，就管哪一侧。助推器装左边，船往右就快。装哪儿，你定。']); }
+  if (!first) { const anim = !told._strip; if (anim) { told._strip = 1; g.gear.save(); } yield cut('strip', { anim }); }   // the cutting is shown once; after that, straight to the crates
   yield cut('loot', { first });
   yield cut('refit');
   for (const id of g.gear.fresh().slice(0, 2)) { g.say(Z, '', MODS[id].tip); yield wait(4.2); }   // anything flying for the first time gets one line from the mechanic
@@ -269,8 +274,36 @@ const STAGES = {
     yield* burst(g, 8, 1.15, { speed: 11 });
     yield clear();
     g.say(L, '', '电容回充正常。水还是热的。');
+    yield wait(3);
+    // ---- more room before the first boss: one thing at a time, each with something to practise on ----
+    g.say(Z, '', '前面几块大的，激光打不碎。按住空格，再按 W A S D：船横着挪开，机头不用动。');
+    g.setGoal('按住空格 + W/A/S/D：横着挪开大块碎片'); g.setBanner('空格 + W/A/S/D：平移');
+    yield wait(3.5);
+    for (let i = 0; i < 5; i++) { g.world.spawnJunk(true); yield wait(2.6); }
+    yield clear();
+    g.say(L, '', '挪得不错。小块的不用躲，打掉就行：大的挪，小的打。');
+    g.setGoal('大的挪开 · 小的打掉');
+    yield wait(3);
+    for (let i = 0; i < 8; i++) { g.world.spawnJunk(i % 3 === 2); yield wait(1.5); }
+    yield clear();
+    g.say(Z, '', '这一段是空的。按住 Shift 加速，Ctrl 减速。快了早到，也更费燃料。');
+    g.setGoal('Shift 加速 · Ctrl 减速'); g.setBanner('Shift：加速　Ctrl：减速');
+    yield wait(6);
+    g.say(L, '', '又来一批，这回快一些。打一发要等电容充满，先打近的。');
+    g.setGoal('先打最近的');
+    yield* burst(g, 9, 1.0, { speed: 12 });
+    yield clear();
+    g.say(Z, '', '手热了。米拉，记一笔：导航今天没睡着。');
+    yield wait(3);
+    g.say(L, '', '记了。茶续上了。');
     yield wait(2.5);
     yield* storyEvent(g, 'e1c', 'chain', 0);
+    g.say(L, '', '前面是一小片碎石。和刚才一样：碎的打掉，整块的挪开。');
+    g.setGoal('穿过碎石：碎的打掉 · 整块的挪开');
+    yield wait(3);
+    yield* EVENTS.rocks.run(g, 0);
+    yield clear(); g.hull = Math.min(100, g.hull + 15);
+    yield wait(1.5);
     g.say(Z, '', '后面还跟着一片碎的。小的打掉，大的绕开，炮弹照旧躲。');
     g.setGoal('清掉碎片和炮弹');
     yield* WAVES.flak.run(g, 3);
