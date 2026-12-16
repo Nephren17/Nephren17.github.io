@@ -479,7 +479,7 @@ const STAGES = {
       ...mix(S3.C, { 0: { board: { title: '那份通告', tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [false, '第 4 114 次通告：等待回执']] } },
         7: { board: { title: '表决：回不回', tasks: [[false, '曙光：回“拒绝”'], [false, '米拉：回“拒绝”'], [false, '东方']] } } }),
       // both of them want the same thing here: your vote is on the record, not the tie-break
-      { vote: { id: 'reply3', q: '劝降通告，回不回？', opts: ['回“拒绝”', '不回', '弃权'], ai: [['ЗАРЯ', 0], ['МИРА', 0]], mine: S3.C_MINE, then: { 0: S3.C_0, 1: S3.C_1, 2: S3.C_2 } } },
+      { vote: { id: 'reply3', q: '劝降通告，回不回？', opts: ['回“拒绝”', '不回', '弃权'], ai: [['ЗАРЯ', 0], ['МИРА', 0]], mine: S3.C_MINE, then: { 0: S3.C_0, 1: S3.C_0, 2: S3.C_0 } } },
       ...mix(S3.D.slice(0, 4), { 1: { fx: 'flash' }, 2: { thinkSec: 4, board: { tasks: [[true, '拦截 VESPER-03'], [true, '回收核心'], [true, '回执：被退回']], notes: ['记录器计数 584 400（记录器受损）', '巴纳德星偏 0.29°（星表印错，工单 #408）', '回执无效（米拉：对方刁难）'] } } }));
     yield* leg(g, 3, ['swarm', 'salvo'], '返航巡逻', EV.l3);
     yield vn(T,
