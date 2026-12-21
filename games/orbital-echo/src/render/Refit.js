@@ -3,6 +3,7 @@
 import { W, H, FONT } from '../config.js';
 import { SLOTS, MODS, CLS, COST_ZH } from '../game/Loadout.js';
 import { drawShip, drawModule } from './HullCam.js';
+import { pic, drawPic } from './Sprites.js';
 import { RECT, F_MAIN } from '../config.js';
 import { RECAP, CLUES, HOOK } from '../game/story/recap.js';
 import { EVENT_ZH, WAVE_ZH } from '../game/CampaignManager.js';
@@ -423,10 +424,10 @@ const BAY = { cpu: { zh: '算力机柜', fx: '算力上限 +1', col: '#9fd8ff' }
 export function stripScene(g, p = {}) {
   const gear = g.gear, mods = gear.offer(3), own = Object.keys(gear.cur.own).length, ext = !gear.cur.up.ext && own >= 2;
   const infra = [Math.random() < 0.5 ? 'cpu' : 'pw', ext ? 'ext' : own && Math.random() < 0.4 ? 'up' : Math.random() < 0.5 ? 'cpu' : 'pw'];
-  const boxes = [...mods.map((id) => ({ k: 'mod', id })), ...infra.map((k) => ({ k }))].map((b) => ({ ...b, open: 0, known: false })), N = boxes.length, A = p.anim ? 4.4 : 0.6;
+  const boxes = [...mods.map((id) => ({ k: 'mod', id })), ...infra.map((k) => ({ k }))].map((b) => ({ ...b, open: 0, known: false })), N = boxes.length, A = p.anim ? 6.2 : 1.1;
   for (let i = N - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [boxes[i], boxes[j]] = [boxes[j], boxes[i]]; }
   const info = (b) => (b.k === 'mod' ? { zh: MODS[b.id].zh, fx: (gear.level(b.id) ? '升一级' : '新装备') + (MODS[b.id].fu ? ' · 缴获' : ''), col: MODS[b.id].col } : BAY[b.k]);
-  let now = 0, sel = 0, left = Math.min(3, N), scans = Math.min(3, g.scrap || 0) + gear.eff('scope'), rects = [], doneT = 0; const haul = [];
+  let skip = 0, now = 0, sel = 0, left = Math.min(3, N), scans = Math.min(3, g.scrap || 0) + gear.eff('scope'), rects = [], doneT = 0; const haul = [];
   g.scrap = 0; g.haul = null;
   function open(i) {
     const b = boxes[i]; if (b.open || !left || doneT || now < A) return; b.open = now; left--;
@@ -438,10 +439,10 @@ export function stripScene(g, p = {}) {
   function scan(i) { const b = boxes[i]; if (!scans || b.open || b.known || now < A) { g.audio.tick(); return; } scans--; b.known = true; g.audio.sweep(0.4, 1800, 600, 0.06); }
   const sc = {
     dur: 1e9, fullUntil: 1e9, vn: true, noSkip: true, events: [S(0, () => g.audio.relay(true))],
-    update(t) { if (p.anim && now < 2.3 && t >= 2.3) { g.audio.explosion(0.35); } now = t; if (doneT && t - doneT > 1.6) sc.dur = t; },
+    update(t0) { const t = t0 + skip; if (p.anim && now < 3.9 && t >= 3.9) { g.audio.explosion(0.35); } if (p.anim && now < 0.8 && t >= 0.8) g.audio.sweep(2.8, 300, 900, 0.03); now = t; if (doneT && t - doneT > 1.6) sc.dur = t0; },
     key(code) {
       if (doneT) return true;
-      if (now < A) { if (code === 'Enter' || code === 'Space' || code === 'Escape') now = A; return true; }
+      if (now < A) { if (code === 'Enter' || code === 'Space' || code === 'Escape') { skip += A - now; now = A; } return true; }
       const m = /^(?:Digit|Numpad)([1-9])$/.exec(code); if (m && +m[1] <= N) { sel = +m[1] - 1; open(sel); return true; }
       if (code === 'ArrowLeft' || code === 'KeyA') { sel = (sel + N - 1) % N; g.audio.tick(); return true; }
       if (code === 'ArrowRight' || code === 'KeyD') { sel = (sel + 1) % N; g.audio.tick(); return true; }
@@ -452,44 +453,106 @@ export function stripScene(g, p = {}) {
     },
     mouse(btn, down) { if (!down || doneT || now < A) return; const [x, y] = bend(g); for (const r of rects) if (inR(r, x, y)) { sel = r.i; if (btn === 2) scan(r.i); else open(r.i); return; } },
     draw(c, t) {
-      full(c); stripes(c, 0, 40, W, 24, t * 40, RD);
-      const e = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) * (1 - x)), cut = e(t / 2.2), out = p.anim ? e((t - 2.3) / 1.9) : 1, WX = W / 2, WY = 330;
-      // the wreck: a hull with a seam across it. The torch runs along the seam, the plate comes away, and the crates drift out
-      c.save(); c.translate(WX, WY); c.globalAlpha = p.anim ? 1 : 0.5;
-      c.fillStyle = '#1b1512'; c.strokeStyle = 'rgba(233,220,192,0.5)'; c.lineWidth = 3; c.beginPath(); c.moveTo(-330, -40); c.lineTo(-250, -110); c.lineTo(250, -110); c.lineTo(330, -40); c.lineTo(330, 60); c.lineTo(250, 110); c.lineTo(-250, 110); c.lineTo(-330, 60); c.closePath(); c.fill(); c.stroke();
-      c.fillStyle = '#0a0706'; c.fillRect(-200, -60, 400, 120);                                                                    // the hold, once the plate is off
-      c.strokeStyle = 'rgba(233,220,192,0.25)'; c.lineWidth = 2; for (const x of [-520, 520]) { c.strokeRect(Math.min(x, x * 0.66), -30, 180, 60); }     // what is left of her wings
-      { const lift = p.anim ? out : 1; c.save(); c.translate(lift * 150, -lift * 190); c.rotate(lift * 0.5); c.globalAlpha *= 1 - 0.75 * lift; c.fillStyle = '#2a201b'; c.fillRect(-200, -60, 400, 120); c.strokeStyle = 'rgba(233,220,192,0.5)'; c.strokeRect(-200, -60, 400, 120); c.restore(); }
-      if (p.anim && t < 2.3) { const per = cut * 1040, q = per < 400 ? [-200 + per, -60] : per < 520 ? [200, -60 + per - 400] : per < 920 ? [200 - (per - 520), 60] : [-200, 60 - (per - 920)];
-        c.strokeStyle = '#ffc878'; c.lineWidth = 4; c.beginPath(); c.moveTo(-200, -60); if (per > 0) c.lineTo(Math.min(200, -200 + per), -60); if (per > 400) c.lineTo(200, Math.min(60, -60 + per - 400)); if (per > 520) c.lineTo(Math.max(-200, 200 - (per - 520)), 60); if (per > 920) c.lineTo(-200, 60 - (per - 920)); c.stroke();
-        c.strokeStyle = CR; c.lineWidth = 10; c.beginPath(); c.moveTo(-760, 300); c.lineTo(-420, 60 + q[1] * 0.3); c.lineTo(q[0], q[1]); c.stroke(); c.lineWidth = 4; c.strokeStyle = K; c.stroke();     // the arm
-        c.globalCompositeOperation = 'lighter'; for (let k = 0; k < 14; k++) { const a = k * 2.4 + t * 31, d = 12 + ((k * 37 + t * 240) % 60); c.fillStyle = k % 3 ? '#ffc878' : '#ffffff'; c.fillRect(q[0] + Math.cos(a) * d, q[1] + Math.sin(a) * d * 0.7 + d * 0.3, 4, 4); }
-        const gr = c.createRadialGradient(q[0], q[1], 0, q[0], q[1], 70); gr.addColorStop(0, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); c.fillStyle = gr; c.fillRect(q[0] - 70, q[1] - 70, 140, 140); c.globalCompositeOperation = 'source-over'; }
-      c.restore();
+      t += skip; full(c);
+      const e = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - (1 - x) * (1 - x)), io = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+      // timeline (first time): arm comes in, torch runs round the hatch, hatch blows off, crates come out
+      const T0 = 0.8, T1 = 3.6, POP = 3.9, LIFT = 5.0, OUT = p.anim ? 4.5 : 0.05, popped = !p.anim || t >= POP;
+      const Z = p.anim ? 1.06 - 0.06 * io(t / 6) : 1, k = (W / 1344) * Z, shake = p.anim && t > 3.6 && t < 4.1 ? Math.sin(t * 90) * 5 * (4.1 - t) : 0;
+      const S2 = (ix, iy) => [W / 2 + (ix - 672) * k + shake, H / 2 + (iy - 378) * k];
+      { const im = pic(popped ? 'strip/hold_open.jpg' : 'strip/hold_closed.jpg') || pic('strip/hold_open.jpg'), [x0, y0] = S2(0, 0);
+        if (im) c.drawImage(im, x0, y0, 1344 * k, 756 * k); else { c.fillStyle = '#1b1512'; c.fillRect(0, 0, W, H); } }
+      const [hx0, hy0] = S2(403, 224), [hx1, hy1] = S2(908, 536), hcx = (hx0 + hx1) / 2, hcy = (hy0 + hy1) / 2;
+      // the seam: a rectangle just inside the hatch frame
+      const [sx0, sy0] = S2(420, 238), [sx1, sy1] = S2(891, 522), sw = sx1 - sx0, sh = sy1 - sy0, per = 2 * (sw + sh);
+      const at = (d) => (d < sw ? [sx0 + d, sy0] : d < sw + sh ? [sx1, sy0 + d - sw] : d < 2 * sw + sh ? [sx1 - (d - sw - sh), sy1] : [sx0, sy1 - (d - 2 * sw - sh)]);
+      if (p.anim && t < LIFT + 0.6) {
+        const run = io((t - T0) / (T1 - T0)) * per, cool = t < POP ? 1 : Math.max(0, 1 - (t - POP) / 1.2);
+        if (run > 0 && cool > 0) {      // the cut: hot near the torch, cooling to red behind it
+          c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+          const path = (d0, d1) => { c.beginPath(); const a = at(d0); c.moveTo(a[0], a[1]); for (const cn of [sw, sw + sh, 2 * sw + sh, per]) if (cn > d0 && cn < d1) { const q = at(cn - 0.01); c.lineTo(q[0], q[1]); } const b = at(d1); c.lineTo(b[0], b[1]); };
+          c.strokeStyle = `rgba(255,90,30,${0.45 * cool})`; c.lineWidth = 16; path(0, run); c.stroke();
+          c.strokeStyle = `rgba(255,150,60,${0.9 * cool})`; c.lineWidth = 5; path(0, run); c.stroke();
+          if (t < T1 + 0.1) { c.strokeStyle = 'rgba(255,245,210,0.95)'; c.lineWidth = 4; path(Math.max(0, run - 140), run); c.stroke(); }
+          c.restore();
+        }
+        if (t > T1 && t < POP + 0.4) {   // light leaking round the seam just before she gives
+          const lk = Math.sin(Math.min(1, (t - T1) / (POP - T1 + 0.4)) * Math.PI);
+          c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(255,220,160,${0.5 * lk})`; c.lineWidth = 22; c.strokeRect(sx0, sy0, sw, sh); c.restore();
+        }
+        // the arm: shoulder off-screen bottom-left, torch nozzle on the seam
+        const arm = pic('strip/arm.png'), inA = e(t / T0), outA = e((t - T1) / 0.6), q0 = at(0), tip = t < T1 ? at(io((t - T0) / (T1 - T0)) * per) : at(per - 0.01);
+        const tx = tip[0] - (1 - inA) * 700 - outA * 900, ty = tip[1] + (1 - inA) * 500 + outA * 600, SX = -260, SY = H + 60;
+        if (arm && outA < 1) {
+          const ang = Math.atan2(ty - SY, tx - SX), L = Math.hypot(tx - SX, ty - SY), s = L / 997;
+          c.save(); c.translate(SX, SY); c.rotate(ang); c.drawImage(arm, 0, -215 * s, 1000 * s, 439 * s); c.restore();
+        }
+        if (t > T0 && t < T1) {          // sparks and the glare at the nozzle
+          c.save(); c.globalCompositeOperation = 'lighter';
+          const gr = c.createRadialGradient(tx, ty, 0, tx, ty, 110); gr.addColorStop(0, 'rgba(255,250,230,0.95)'); gr.addColorStop(0.25, 'rgba(255,180,90,0.5)'); gr.addColorStop(1, 'rgba(255,120,40,0)'); c.fillStyle = gr; c.fillRect(tx - 110, ty - 110, 220, 220);
+          c.lineCap = 'round';
+          for (let i = 0; i < 26; i++) { const ph = (t * 3.1 + i * 0.137) % 1, a = i * 2.39996 + Math.floor(t * 3.1 + i * 0.137) * 1.3, sp = 90 + (i * 53) % 170, d = ph * sp, x = tx + Math.cos(a) * d, y = ty + Math.sin(a) * d * 0.8 + ph * ph * 60;
+            c.strokeStyle = i % 4 ? `rgba(255,190,90,${1 - ph})` : `rgba(255,255,240,${1 - ph})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x - Math.cos(a) * 14, y - Math.sin(a) * 11); c.stroke(); }
+          c.restore();
+        }
+        void q0;
+      }
+      // the hatch comes away towards us, turning, and is gone
+      if (p.anim && t >= POP && t < LIFT + 0.4) {
+        const u = e((t - POP) / (LIFT + 0.4 - POP)), hatch = pic('strip/hatch.png');
+        c.save(); c.globalCompositeOperation = 'lighter'; const lg = c.createRadialGradient(hcx, hcy, 0, hcx, hcy, 700); lg.addColorStop(0, `rgba(255,225,170,${0.32 * (1 - u)})`); lg.addColorStop(1, 'rgba(255,200,120,0)'); c.fillStyle = lg; c.fillRect(0, 0, W, H); c.restore();
+        if (hatch) { c.save(); c.translate(hcx + u * 380, hcy - u * 460); c.rotate(-u * 0.55); const sc = 1 + u * 0.7; c.scale(sc, sc); c.globalAlpha = 1 - u * u * u; c.drawImage(hatch, -(hx1 - hx0) / 2, -(hy1 - hy0) / 2, hx1 - hx0, hy1 - hy0); c.restore(); }
+      }
+      // the bay dims once the crates are out, so they read
+      const dim = !p.anim ? 0.62 : 0.62 * io((t - 4.6) / 1.2); if (dim > 0) { c.fillStyle = `rgba(8,6,5,${dim})`; c.fillRect(0, 0, W, H); }
+      { const gr = c.createLinearGradient(0, 0, 0, 220); gr.addColorStop(0, 'rgba(8,6,5,0.9)'); gr.addColorStop(1, 'rgba(8,6,5,0)'); c.fillStyle = gr; c.fillRect(0, 0, W, 220); }
+      stripes(c, 0, 40, W, 24, t * 40, RD);
       T(c, 'РАЗБОРКА', 60, 136, 76, CR, 'left', IMP, '400'); T(c, '拆残骸', 520, 126, 44, AM, 'left', FONT.gost, '700');
       if (now >= A) T(c, doneT ? '收工' : `还能开 ${left} 箱`, W - 60, 130, 48, doneT ? DIM : '#ffffff', 'right', FONT.gost, '700');
       rects = [];
-      const pitch = Math.min(340, 1700 / N), bw = pitch - 50, bh = 250, by = 600;
+      const pitch = Math.min(350, 1720 / N), cs = pitch - 24, by = 600, crate = pic('strip/crate.png'), crateO = pic('strip/crate_open.png');
       boxes.forEach((b, i) => {
-        const tx = W / 2 + (i - (N - 1) / 2) * pitch, x = WX + (tx - WX) * out, y = WY + (by - WY) * out + Math.sin(t * 1.3 + i * 1.7) * 8 * out, k = 0.25 + 0.75 * out, w = bw * k, h = bh * k, on = sel === i && now >= A && !doneT, inf = info(b);
-        if (out <= 0) return; rects.push({ i, x: x - w / 2, y: y - h / 2, w, h });
+        const t0 = OUT + i * 0.16, u = p.anim ? e((t - t0) / 0.9) : e((t - t0) / 0.5); if (u <= 0) return;
+        const tx = W / 2 + (i - (N - 1) / 2) * pitch, on = sel === i && now >= A && !doneT, inf = info(b);
+        const x = hcx + (tx - hcx) * u, y = hcy + (by - hcy) * u - Math.sin(u * Math.PI) * 120 + (u >= 1 ? Math.sin(t * 1.3 + i * 1.7) * 6 : 0) - (on ? 14 : 0), s = cs * (0.18 + 0.82 * u), rot = (1 - u) * (i % 2 ? 0.6 : -0.6);
+        rects.push({ i, x: x - s / 2, y: y - s / 2, w: s, h: s });
+        // a pool of light under the crate: the selected one in cyan, an opened one in its own colour
+        if (u >= 1 && (on || b.open)) { const col = b.open ? inf.col : '#5ae6ff', gr = c.createRadialGradient(x, y + s * 0.42, 0, x, y + s * 0.42, s * 0.62); gr.addColorStop(0, hexA(col, b.open ? 0.35 : 0.45)); gr.addColorStop(1, hexA(col, 0)); c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = gr; c.fillRect(x - s, y - s * 0.3, s * 2, s * 1.4); c.restore(); }
+        const im = b.open ? crateO || crate : crate;
+        c.save(); c.translate(x, y); c.rotate(rot);
+        if (im) { const kk = s / Math.max(im.naturalWidth, im.naturalHeight); c.globalAlpha = doneT && !b.open ? 0.45 : 1; c.drawImage(im, -im.naturalWidth * kk / 2, -im.naturalHeight * kk / 2, im.naturalWidth * kk, im.naturalHeight * kk);
+          if (on) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.12 + 0.06 * Math.sin(t * 5); c.drawImage(im, -im.naturalWidth * kk / 2, -im.naturalHeight * kk / 2, im.naturalWidth * kk, im.naturalHeight * kk); } }
+        else { c.fillStyle = '#2a201b'; c.fillRect(-s / 2, -s / 3, s, s * 0.66); }
+        c.restore();
+        if (u < 1) return;
+        const top = y - s * 0.5;
         if (!b.open) {
-          c.fillStyle = on ? '#3a2b22' : '#241a16'; c.fillRect(x - w / 2, y - h / 2, w, h); c.strokeStyle = on ? '#ffffff' : 'rgba(233,220,192,0.45)'; c.lineWidth = on ? 5 : 2; c.strokeRect(x - w / 2, y - h / 2, w, h);
-          c.fillStyle = 'rgba(216,50,28,0.55)'; c.fillRect(x - w / 2, y - h * 0.22, w, h * 0.06); c.fillRect(x - w / 2, y + h * 0.16, w, h * 0.06);
-          T(c, b.known ? '' : '?', x, y + 42 * k, 120 * k, on ? '#ffffff' : 'rgba(233,220,192,0.5)', 'center', IMP, '400');
-          if (b.known) { c.globalAlpha = 0.75; if (b.k === 'mod') icon(c, b.id, x, y - 10, 40, t * 0.5 + i); T(c, inf.zh, x, y + h / 2 - 22, 24, '#5dff7a', 'center', FONT.gost, '700'); c.globalAlpha = 1; }
+          // a tag hanging over each sealed crate: its number and "?" — or, once a probe has looked, a ghost of what is inside
+          if (b.known) {
+            c.save(); c.globalAlpha = 0.55 + 0.15 * Math.sin(t * 4 + i); const ky = top - 40;
+            if (!(b.k === 'mod' ? drawPic(c, `mods/${b.id}.png`, x, ky, 150) : drawPic(c, `mods/bay_${b.k}.png`, x, ky, 140)) && b.k === 'mod') icon(c, b.id, x, ky, 46, t * 0.5 + i);
+            c.globalCompositeOperation = 'source-atop'; c.restore();
+            T(c, inf.zh, x, y + s * 0.5 + 34, 28, '#5dff7a', 'center', FONT.gost, '700'); T(c, '探针已照', x, y + s * 0.5 + 66, 20, DIM, 'center');
+          } else {
+            const r = 34, ty = top - 8; c.fillStyle = on ? 'rgba(90,230,255,0.22)' : 'rgba(10,8,7,0.8)'; c.strokeStyle = on ? '#5ae6ff' : 'rgba(233,220,192,0.5)'; c.lineWidth = on ? 4 : 2;
+            c.beginPath(); for (let j = 0; j < 6; j++) { const a = j * Math.PI / 3 + Math.PI / 6; c.lineTo(x + Math.cos(a) * r, ty + Math.sin(a) * r); } c.closePath(); c.fill(); c.stroke();
+            T(c, '?', x, ty + 17, 46, on ? '#ffffff' : CR, 'center', IMP, '400');
+            T(c, String(i + 1), x, y + s * 0.5 + 34, 24, on ? '#5ae6ff' : DIM, 'center', IMP, '400');
+          }
         } else {
-          const pop = e((t - b.open) * 3), gr = c.createRadialGradient(x, y - 20, 0, x, y - 20, 170); gr.addColorStop(0, hexA(inf.col, 0.4 * pop)); gr.addColorStop(1, hexA(inf.col, 0)); c.fillStyle = gr; c.fillRect(x - 170, y - 190, 340, 340);
-          c.strokeStyle = hexA(inf.col, 0.6); c.lineWidth = 2; c.strokeRect(x - w / 2, y - h / 2, w, h);
-          if (b.k === 'mod') icon(c, b.id, x, y - 24, 30 + 30 * pop, t * 0.6 + i);
-          else { c.strokeStyle = inf.col; c.lineWidth = 4; c.strokeRect(x - 46, y - 70, 92, 92); c.beginPath(); c.moveTo(x - 46, y - 70); c.lineTo(x - 22, y - 92); c.lineTo(x + 70, y - 92); c.lineTo(x + 46, y - 70); c.moveTo(x + 70, y - 92); c.lineTo(x + 70, y); c.lineTo(x + 46, y + 22); c.stroke(); }
-          T(c, inf.zh, x, y + h / 2 - 46, 30, '#ffffff', 'center', FONT.gost, '700'); T(c, inf.fx, x, y + h / 2 - 14, 22, inf.col, 'center', FONT.gost, '700');
+          const pop = e((t - b.open) * 2.2), iy = y - s * 0.12 - pop * s * 0.55;
+          c.save(); c.globalCompositeOperation = 'lighter';      // a shaft of light up out of the open crate
+          const gr = c.createLinearGradient(0, y - s * 0.1, 0, y - s * 1.1); gr.addColorStop(0, hexA(inf.col, 0.45 * pop)); gr.addColorStop(1, hexA(inf.col, 0));
+          c.fillStyle = gr; c.beginPath(); c.moveTo(x - s * 0.3, y - s * 0.08); c.lineTo(x + s * 0.3, y - s * 0.08); c.lineTo(x + s * 0.45, y - s * 1.1); c.lineTo(x - s * 0.45, y - s * 1.1); c.closePath(); c.fill(); c.restore();
+          const isz = s * (0.4 + 0.45 * pop);
+          if (b.k === 'mod') { if (!drawPic(c, `mods/${b.id}.png`, x, iy, isz)) icon(c, b.id, x, iy, 30 + 30 * pop, t * 0.6 + i); }
+          else if (!drawPic(c, `mods/bay_${b.k}.png`, x, iy, isz * 0.92)) { c.strokeStyle = inf.col; c.lineWidth = 4; c.strokeRect(x - 46, iy - 46, 92, 92); }
+          T(c, inf.zh, x, y + s * 0.5 + 36, 32, '#ffffff', 'center', FONT.gost, '700'); T(c, inf.fx, x, y + s * 0.5 + 70, 22, inf.col, 'center', FONT.gost, '700');
         }
       });
       if (now >= A) {
-        T(c, '曙光：“' + (doneT ? (haul.length > 1 ? '够了。装哪一件，咱们表决。' : '够了。收工。') : `${N} 个货箱，工时只够开 ${Math.min(3, N)} 个。`) + '”', W / 2, 880, 34, '#ffffff', 'center');
-        if (!doneT) T(c, '点击：开箱' + (scans ? `　　右键：探针看一眼（剩 ${scans}）` : ''), W / 2, 960, 24, DIM, 'center');
-      } else if (p.anim) T(c, '曙光：“先把她的货舱切开。”', W / 2, 880, 34, '#ffffff', 'center');
+        T(c, '曙光：“' + (doneT ? (haul.length > 1 ? '够了。装哪一件，咱们表决。' : '够了。收工。') : `${N} 个货箱，工时只够开 ${Math.min(3, N)} 个。`) + '”', W / 2, 930, 34, '#ffffff', 'center');
+        if (!doneT) T(c, '点击：开箱' + (scans ? `　　右键：探针看一眼（剩 ${scans}）` : ''), W / 2, 984, 24, DIM, 'center');
+      } else if (p.anim) { T(c, t < POP ? '曙光：“先把她的货舱切开。”' : '曙光：“开了。”', W / 2, 980, 34, '#ffffff', 'center'); T(c, '空格：跳过', W - 60, 1010, 22, DIM, 'right'); }
       stripes(c, 0, H - 44, W, 24, -t * 40, RD); c.textAlign = 'left'; c.restore();
     },
   };

@@ -6,6 +6,7 @@
 // spar, tilted toward the sun — plus a radiator, the thruster quad next to each camera, and a dish.
 // Faces are flat-shaded from the sun direction and painted far-to-near. The port wing has holes.
 import { SLOTS, MODS, GLOWS } from '../game/Loadout.js';
+import { drawPic } from './Sprites.js';
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -124,6 +125,7 @@ export function shipModel(gear) {
 // one module on its own, turning (for the cards)
 const modCache = {};
 export function drawModule(c, id, cx, cy, F, spin) {
+  if (drawPic(c, `mods/${id}.png`, cx, cy - F * 0.02 + Math.sin(spin * 1.7) * F * 0.006, F * 0.4)) return;   // the painted render, bobbing a little
   const m = modCache[id] || (modCache[id] = (() => { const q = []; for (const part of MODS[id].shape) partQuads(q, { o: [0, -0.7, 0], a: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] }, part, 1); return q; })());
   const cs = Math.cos(spin), sn = Math.sin(spin), cp = [Math.sin(spin) * 7, 3.2, Math.cos(spin) * 7], w = norm(mul(cp, -1)), r = norm(cross([0, 1, 0], w)), u = cross(w, r);
   paintModel(c, m, cp, (v) => [dot(v, r), dot(v, u), dot(v, w)], F, cx, cy, norm([r[0] * -0.5 + u[0] * 0.8 - w[0] * 0.5, r[1] * -0.5 + u[1] * 0.8 - w[1] * 0.5, r[2] * -0.5 + u[2] * 0.8 - w[2] * 0.5]), 0.3, Math.max(2.5, F * 0.008));
@@ -159,8 +161,9 @@ function paintModel(c, model, cp, camRot, F, cx, cy, sunB, NEAR, ink = 0) {
     const view = sub(cp, f.p[0]), facing = dot(n, view) > 0;
     if (!facing && !f.two) continue;
     if (!facing) n = mul(n, -1);
-    const lit = Math.max(0, dot(n, sunB)), tone = lit > 0.66 ? 1 : lit > 0.3 ? 0.78 : lit > 0.03 ? 0.54 : 0.36, sh = tone * 0.86 + lit * 0.14;
-    const rim = Math.max(0, 1 - Math.abs(dot(n, norm(view))) - 0.7) * 150 * (0.4 + 0.6 * lit);
+    const lit = Math.max(0, dot(n, sunB)), sh = 0.4 + 0.62 * Math.pow(lit, 0.8);   // smooth light, no banding: closer to a clean render
+    const vv = norm(view), hv = norm([sunB[0] + vv[0], sunB[1] + vv[1], sunB[2] + vv[2]]), spec = Math.pow(Math.max(0, dot(n, hv)), 24) * 70;
+    const rim = Math.max(0, 1 - Math.abs(dot(n, vv)) - 0.7) * 150 * (0.4 + 0.6 * lit) + spec;
     const base = !facing && f.back ? f.back : f.col, cool = (1 - sh) * 0.3;
     const col = f.glow ? `rgb(${Math.min(255, base[0] * 1.15 + 40) | 0},${Math.min(255, base[1] * 1.15 + 40) | 0},${Math.min(255, base[2] * 1.15 + 40) | 0})`
       : `rgb(${Math.min(255, base[0] * sh + 22 * cool + rim) | 0},${Math.min(255, base[1] * sh + 30 * cool + rim) | 0},${Math.min(255, base[2] * sh + 58 * cool + rim) | 0})`;

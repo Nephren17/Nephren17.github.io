@@ -21,3 +21,20 @@ export function drawSprite(c, name, x, y, size, rot = 0, alpha = 1) {
   c.restore();
   return true;
 }
+
+// Painted props and module renders (assets/strip, assets/mods). Loaded up front; `pic` returns null until ready.
+const PICS = {};
+export function pic(rel) {
+  let im = PICS[rel];
+  if (!im) { if (typeof Image === 'undefined') return null; im = PICS[rel] = new Image(); im.src = new URL(`../../assets/${rel}`, import.meta.url).href; }
+  return im.complete && im.naturalWidth > 0 ? im : null;
+}
+const MOD_IDS = ['emp', 'burst', 'over', 'repair', 'turret', 'aim', 'armor', 'react', 'twin', 'lance', 'prism', 'cap', 'tank', 'boost', 'core', 'fgun', 'fcore', 'fsail', 'flens', 'sun', 'scope', 'fskin', 'bay_cpu', 'bay_pw', 'bay_up', 'bay_ext'];
+for (const n of ['strip/hold_open.jpg', 'strip/hold_closed.jpg', 'strip/hatch.png', 'strip/crate.png', 'strip/crate_open.png', 'strip/arm.png', ...MOD_IDS.map((id) => `mods/${id}.png`)]) pic(n);
+// draw a loaded picture centred on (x, y), `size` px on its longer side
+export function drawPic(c, rel, x, y, size, alpha = 1) {
+  const im = pic(rel); if (!im) return false;
+  const k = size / Math.max(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+  c.save(); c.globalAlpha *= alpha; c.imageSmoothingQuality = 'high'; c.drawImage(im, x - w / 2, y - h / 2, w, h); c.restore();
+  return true;
+}
